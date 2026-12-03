@@ -1,3 +1,5 @@
+mod config_bytes;
+mod config_import;
 mod core_package;
 mod state;
 mod systemd;
@@ -99,8 +101,8 @@ fn build_ui(app: &Application) {
 
     let settings = Button::from_icon_name("emblem-system-symbolic");
     settings.add_css_class("tt-settings");
-    settings.set_tooltip_text(Some("Settings (not available yet)"));
-    settings.set_sensitive(false);
+    settings.set_tooltip_text(Some("Import configuration (first setup)"));
+    settings.set_sensitive(std::path::Path::new(config_import::HELPER).is_file());
 
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     footer.add_css_class("tt-footer");
@@ -128,6 +130,21 @@ fn build_ui(app: &Application) {
         .build();
     window.add_css_class("tt-window");
     window.set_titlebar(Some(&header));
+
+    let weak_window = window.downgrade();
+    settings.connect_clicked(move |settings| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        settings.set_sensitive(false);
+        let weak_settings = settings.downgrade();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            config_import::choose_and_import(&window).await;
+            if let Some(settings) = weak_settings.upgrade() {
+                settings.set_sensitive(true);
+            }
+        });
+    });
 
     {
         let controls = controls.clone();

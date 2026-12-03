@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 # Distribution licensing must be decided before public release.
@@ -11,9 +11,10 @@ Source0:        %{name}-%{version}.tar.gz
 ExclusiveArch:  x86_64
 BuildRequires:  desktop-file-utils
 BuildRequires:  systemd-rpm-macros
-Requires:       gtk4
+Requires:       gtk4 >= 4.10
 Requires:       rpm
 Requires:       polkit
+Requires:       /usr/bin/pkexec
 Requires:       systemd
 Requires:       trusttunnel-core >= 1.3.0
 %{?systemd_requires}
@@ -31,6 +32,9 @@ are not included. The service is not started or enabled by installation.
 
 %install
 install -D -m 0755 trusttunnel-gui %{buildroot}%{_bindir}/trusttunnel-gui
+install -D -m 0755 trusttunnel-import-config %{buildroot}%{_libexecdir}/trusttunnel-import-config
+install -D -m 0644 packaging/polkit/io.github.ilyakaverin.TrustTunnelGui.policy \
+    %{buildroot}%{_datadir}/polkit-1/actions/io.github.ilyakaverin.TrustTunnelGui.policy
 install -D -m 0644 packaging/desktop/io.github.ilyakaverin.TrustTunnelGui.desktop \
     %{buildroot}%{_datadir}/applications/io.github.ilyakaverin.TrustTunnelGui.desktop
 install -D -m 0644 packaging/desktop/io.github.ilyakaverin.TrustTunnelGui.svg \
@@ -58,6 +62,8 @@ fi
 
 %files
 %{_bindir}/trusttunnel-gui
+%{_libexecdir}/trusttunnel-import-config
+%{_datadir}/polkit-1/actions/io.github.ilyakaverin.TrustTunnelGui.policy
 %{_datadir}/applications/io.github.ilyakaverin.TrustTunnelGui.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.ilyakaverin.TrustTunnelGui.svg
 %{_unitdir}/trusttunnel.service
