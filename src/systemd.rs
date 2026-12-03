@@ -89,9 +89,9 @@ pub async fn request(operation: Operation) -> Result<(), glib::Error> {
             15_000,
         )
         .await?;
-    let (_job,) = reply.get::<(ObjectPath,)>().ok_or_else(|| {
-        glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected job reply")
-    })?;
+    let (_job,) = reply
+        .get::<(ObjectPath,)>()
+        .ok_or_else(|| glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected job reply"))?;
     // Acceptance of the job is not proof of completion or tunnel readiness.
     Ok(())
 }
@@ -103,7 +103,6 @@ pub fn available_controls(state: Option<&str>) -> (bool, bool) {
         _ => (false, false),
     }
 }
-
 
 /// Listen for changes to the dedicated service without periodic polling.
 /// Dropping the monitor future releases the local signal subscriptions.
@@ -203,8 +202,14 @@ mod tests {
         assert_eq!(available_controls(Some("loaded / inactive")), (true, false));
         assert_eq!(available_controls(Some("loaded / failed")), (true, false));
         assert_eq!(available_controls(Some("loaded / active")), (false, true));
-        assert_eq!(available_controls(Some("loaded / deactivating")), (false, false));
-        assert_eq!(available_controls(Some("not-found / inactive")), (false, false));
+        assert_eq!(
+            available_controls(Some("loaded / deactivating")),
+            (false, false)
+        );
+        assert_eq!(
+            available_controls(Some("not-found / inactive")),
+            (false, false)
+        );
     }
 
     #[test]
