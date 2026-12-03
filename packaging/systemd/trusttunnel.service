@@ -1,0 +1,17 @@
+# Proposed unit, not installed by the application or CI.
+# Validate upstream release, configuration, privileges and cleanup first.
+[Unit]
+Description=TrustTunnel VPN client
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=/usr/libexec/trusttunnel
+ExecStart=/usr/libexec/trusttunnel/trusttunnel_client -c /etc/trusttunnel/client.toml
+Restart=no
+UMask=0077
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target
