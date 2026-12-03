@@ -18,28 +18,26 @@ job or stop the VPN. Actual D-Bus signal ordering and timeout recovery
 still require integration tests on Fedora. The shared system bus monitor
 must remain subscribed; automatic reconnection is not implemented.
 
-The proposed Polkit rule grants only start and stop of the exact unit to
-members of the administrator-managed trusttunnel group in active local
-sessions. Other requests are left to existing policy, not globally denied.
-It grants permission to qualifying users/processes, not only this GUI.
+The revised default Fedora Polkit rule grants only start and stop of the exact
+unit to existing wheel members in active local sessions. Other requests
+fall through to normal system policy. It grants permission to qualifying
+users/processes, not only this GUI. No custom group, automatic membership
+change or fresh login is required for existing wheel members.
 
-Neither the rule nor the service is installed automatically. Before any
-manual test, verify there is no conflict with a pre-existing service or
-group of the same name, inspect the effective unit and all drop-ins, and
-ensure executable, runtime files, configuration, unit and their parent
-directories are root-owned and not writable by ordinary users. Verify
-the core and its config in an isolated Fedora VM first. Do not grant
-membership until the service is trusted. The proposed rule requires a
-root-owned file in the system Polkit rules directory; membership changes
-may require a fresh login. No automatic credential provisioning is included.
+Neither rule nor service is installed automatically yet. Before a manual
+test, inspect the effective unit and drop-ins and ensure executable, runtime
+files, configuration, unit and parent directories are root-owned and not
+writable by ordinary users. Do not overwrite unrelated administrator rules.
+No automatic credential provisioning is included.
 
-Test with a harmless dedicated test unit in a disposable VM before VPN
-testing: authorized active local group member start/stop without a
-password; non-member and inactive/remote sessions do not obtain this
-grant; restart, enable, arbitrary other units and daemon-reload do not
-obtain this grant. Verify authorization failures, concurrent requests,
-failed service startup and external service changes. Remove the test
-policy and group when no longer needed.
+Test on a disposable Fedora desktop: an active local wheel member receives
+the grant for start/stop only; non-wheel, inactive and remote subjects do
+not receive this grant. Other units, restart, enable and daemon-reload must
+not receive it. Existing system policy may still authorize an administrator
+separately. Verify authorization failures, concurrent requests, service
+startup failures, external changes, shutdown cleanup and idle CPU.
+The policy fixture has not yet been validated against a live Polkit authority.
+See ADR 0004 for terminal-free installation acceptance criteria.
 
 References:
 - https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html
