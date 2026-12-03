@@ -56,7 +56,10 @@ jobs:
       - name: Prepare isolated build user
         run: |
           useradd --create-home builder
-          install -d -o builder -g builder /home/builder/rpmbuild/SOURCES
+          runuser -u builder -- mkdir -p /home/builder/rpmbuild/SOURCES \
+            /home/builder/rpmbuild/BUILD /home/builder/rpmbuild/RPMS \
+            /home/builder/rpmbuild/SRPMS /home/builder/rpmbuild/SPECS
+          runuser -u builder -- test -w /home/builder/rpmbuild/BUILD
           install -m 0644 packaging/rpm/trusttunnel-core.spec /tmp/trusttunnel-core.spec
       - name: Fetch reviewed release and normalize source bundle
         run: |
