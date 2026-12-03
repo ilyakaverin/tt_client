@@ -108,8 +108,12 @@ fn build_ui(app: &Application) {
                 ) {
                     controls.apply(&start, &stop);
                     match result {
-                        Ok(()) => feedback.set_label("Service job accepted; awaiting state changes."),
-                        Err(error) => feedback.set_label(&format!("Service request failed: {error}")),
+                        Ok(()) => {
+                            feedback.set_label("Service job accepted; awaiting state changes.")
+                        }
+                        Err(error) => {
+                            feedback.set_label(&format!("Service request failed: {error}"))
+                        }
                     }
                 }
             });
@@ -121,9 +125,9 @@ fn build_ui(app: &Application) {
     let weak_stop = stop.downgrade();
     let monitor = gtk::glib::MainContext::default().spawn_local(async move {
         systemd::monitor(move |result| {
-            controls
-                .available
-                .set(systemd::available_controls(result.as_ref().ok().and_then(|v| v.as_deref())));
+            controls.available.set(systemd::available_controls(
+                result.as_ref().ok().and_then(|v| v.as_deref()),
+            ));
             if let (Some(start), Some(stop)) = (weak_start.upgrade(), weak_stop.upgrade()) {
                 controls.apply(&start, &stop);
             }
