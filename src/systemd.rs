@@ -1,7 +1,11 @@
 //! Dedicated systemd service integration. Unit state is not tunnel readiness.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::future::{Future, poll_fn};
 use std::rc::Rc;
+use std::task::{Poll, Waker};
+use std::time::Duration;
 
 use crate::state::{Operation, ServiceState};
 use gtk::gio;
@@ -60,6 +64,46 @@ async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Er
 
 type Status = Result<ServiceState, glib::Error>;
 
+pub async fn current_state() -> Result<ServiceState, glib::Error> {
+    let bus = gio::bus_get_future(gio::BusType::System).await?;
+    read_status(&bus).await
+}
+
+#[derive(Default)]
+struct JobEvents {
+    completed: VecDeque<(ObjectPath, String)>,
+    waiter: Option<Waker>,
+}
+
+impl JobEvents {
+    fn record(&mut self, path: ObjectPath, result: String) {
+        // Bound the buffer for unrelated jobs completed before the method reply.
+        if self.completed.len() >= 32 {
+            self.completed.pop_front();
+        }
+        self.completed.push_back((path, result));
+        if let Some(waiter) = self.waiter.take() {
+            waiter.wake();
+        }
+    }
+
+    fn take_result(&mut self, path: &ObjectPath) -> Option<String> {
+        let index = self.completed.iter().position(|(job, _)| job == path)?;
+        self.completed.remove(index).map(|(_, result)| result)
+    }
+}
+
+fn job_result(result: &str) -> Result<(), glib::Error> {
+    if result == "done" {
+        Ok(())
+    } else {
+        Err(glib::Error::new(
+            gio::IOErrorEnum::Failed,
+            &format!("systemd job result: {result}"),
+        ))
+    }
+}
+
 impl Operation {
     fn method(self) -> &'static str {
         match self {
@@ -72,6 +116,29 @@ impl Operation {
 // No arbitrary unit names, job modes or interactive authorization.
 pub async fn request(operation: Operation) -> Result<(), glib::Error> {
     let bus = gio::bus_get_future(gio::BusType::System).await?;
+    // The window's monitor already called Manager.Subscribe on this shared bus.
+    // Listen before issuing the request so fast jobs cannot be missed.
+    let events = Rc::new(RefCell::new(JobEvents::default()));
+    let signal_events = events.clone();
+    let _subscription = bus.subscribe_to_signal(
+        Some(DESTINATION),
+        Some(MANAGER),
+        Some("JobRemoved"),
+        Some(MANAGER_PATH),
+        None,
+        gio::DBusSignalFlags::NONE,
+        move |signal| {
+            if let Some((_, path, unit, result)) =
+                signal.parameters.get::<(u32, ObjectPath, String, String)>()
+                && unit == UNIT
+            {
+                signal_events.borrow_mut().record(path, result);
+            }
+        },
+    );
+    // Flush AddMatch before issuing the method call.
+    bus.flush_future().await?;
+
     let parameters = (UNIT, "fail").to_variant();
     let reply = bus
         .call_future(
@@ -85,11 +152,25 @@ pub async fn request(operation: Operation) -> Result<(), glib::Error> {
             15_000,
         )
         .await?;
-    let (_job,) = reply
+    let (job,) = reply
         .get::<(ObjectPath,)>()
         .ok_or_else(|| glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected job reply"))?;
-    // Acceptance of the job is not proof of completion or tunnel readiness.
-    Ok(())
+    let mut timeout = glib::timeout_future(Duration::from_secs(60));
+    poll_fn(|cx| {
+        let mut events = events.borrow_mut();
+        if let Some(result) = events.take_result(&job) {
+            return Poll::Ready(job_result(&result));
+        }
+        if timeout.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(glib::Error::new(
+                gio::IOErrorEnum::TimedOut,
+                "No job completion received; service outcome is unknown",
+            )));
+        }
+        events.waiter = Some(cx.waker().clone());
+        Poll::Pending
+    })
+    .await
 }
 
 /// Listen for changes to the dedicated service without periodic polling.
@@ -145,6 +226,24 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
         ));
     }
 
+    // External job changes can affect controls even without an ActiveState change.
+    for member in ["JobNew", "JobRemoved"] {
+        let refresh = refresh.clone();
+        subscriptions.push(bus.subscribe_to_signal(
+            Some(DESTINATION),
+            Some(MANAGER),
+            Some(member),
+            Some(MANAGER_PATH),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |signal| {
+                if signal.parameters.child_value(2).str() == Some(UNIT) {
+                    refresh();
+                }
+            },
+        ));
+    }
+
     let on_change = refresh.clone();
     subscriptions.push(bus.subscribe_to_signal(
         Some(DESTINATION),
@@ -183,6 +282,36 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_matches_only_the_requested_job() {
+        let mut events = JobEvents::default();
+        let other = ObjectPath::try_from("/job/1").unwrap();
+        let target = ObjectPath::try_from("/job/2").unwrap();
+        events.record(other.clone(), "done".to_owned());
+        events.record(target.clone(), "failed".to_owned());
+        assert_eq!(events.take_result(&target).as_deref(), Some("failed"));
+        assert_eq!(events.take_result(&target), None);
+        assert_eq!(events.take_result(&other).as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn only_done_is_success() {
+        assert!(job_result("done").is_ok());
+        for result in ["failed", "canceled", "timeout", "dependency", "skipped"] {
+            assert!(job_result(result).is_err());
+        }
+    }
+
+    #[test]
+    fn job_buffer_is_bounded() {
+        let mut events = JobEvents::default();
+        for index in 0..64 {
+            let path = ObjectPath::try_from(format!("/job/{index}").as_str()).unwrap();
+            events.record(path, "done".to_owned());
+        }
+        assert_eq!(events.completed.len(), 32);
+    }
 
     #[test]
     fn empty_result_is_not_a_connected_tunnel() {

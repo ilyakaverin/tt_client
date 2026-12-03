@@ -69,8 +69,7 @@ fn build_ui(app: &Application) {
             let Some(operation) = current.action() else {
                 return;
             };
-            let (Some(status), Some(feedback)) =
-                (weak_status.upgrade(), weak_feedback.upgrade())
+            let (Some(status), Some(feedback)) = (weak_status.upgrade(), weak_feedback.upgrade())
             else {
                 return;
             };
@@ -85,7 +84,9 @@ fn build_ui(app: &Application) {
             let weak_button = button.downgrade();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = systemd::request(operation).await;
+                let observed = systemd::current_state().await;
                 let mut current = controls.get();
+                current.service = observed.unwrap_or(ServiceState::Unavailable);
                 current.pending = None;
                 controls.set(current);
 

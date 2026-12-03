@@ -6,12 +6,17 @@ available actions. Unknown or transitional states disable the action.
 The running service is explicitly labeled as VPN unverified. The Rust layer
 sends StartUnit/StopUnit for the fixed trusttunnel.service name, with job
 mode fail and no interactive authorization flag. The button follows observed
-unit state and is disabled while a D-Bus request is in flight. Acceptance
-of a job is not completion; subsequent systemd state signals update the
-service label. A D-Bus error or timeout does not prove that no job ran.
-A job may still be pending after the request completes; job tracking and
-tunnel readiness are not implemented yet. Closing the window does not
-cancel a submitted systemd job or stop the VPN.
+unit state and remains disabled until a matching JobRemoved signal or
+an error/timeout, followed by a fresh unit state query. The subscription is
+installed before submitting StartUnit/StopUnit. Only a matching job path
+with result done is a successful job. The one-shot 60-second timeout
+does not cancel the systemd job; the fresh state may still be transitional.
+No automatic retry or periodic polling is used. An error or timeout
+does not prove that no job ran. Successful job completion is not proof of
+tunnel readiness. Closing the window does not cancel a submitted systemd
+job or stop the VPN. Actual D-Bus signal ordering and timeout recovery
+still require integration tests on Fedora. The shared system bus monitor
+must remain subscribed; automatic reconnection is not implemented.
 
 The proposed Polkit rule grants only start and stop of the exact unit to
 members of the administrator-managed trusttunnel group in active local
