@@ -31,15 +31,23 @@ fn build_ui(app: &Application) {
         .build();
 
     let weak_status = status.downgrade();
-    gtk::glib::MainContext::default().spawn_local(async move {
-        let message = match systemd::read_status().await {
-            Ok(Some(state)) => format!("Service: {state}"),
-            Ok(None) => "Service not reported by systemd".to_owned(),
-            Err(_) => "Unable to read service state".to_owned(),
-        };
-        if let Some(status) = weak_status.upgrade() {
-            status.set_label(&message);
-        }
+    let monitor = gtk::glib::MainContext::default().spawn_local(async move {
+        systemd::monitor(move |result| {
+            let message = match result {
+                Ok(Some(state)) => format!("Service: {state}"),
+                Ok(None) => "Service not reported by systemd".to_owned(),
+                Err(_) => "Unable to monitor service state".to_owned(),
+            };
+            if let Some(status) = weak_status.upgrade() {
+                status.set_label(&message);
+            }
+        })
+        .await;
+    });
+
+    window.connect_close_request(move |_| {
+        monitor.abort();
+        gtk::glib::Propagation::Proceed
     });
 
     window.present();

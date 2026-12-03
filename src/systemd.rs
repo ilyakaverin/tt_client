@@ -1,5 +1,8 @@
 //! Read-only systemd integration. Unit state is not tunnel readiness.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::gio;
 use gtk::glib::{self, variant::ObjectPath, variant::ToVariant};
 
@@ -7,6 +10,8 @@ const UNIT: &str = "trusttunnel.service";
 const DESTINATION: &str = "org.freedesktop.systemd1";
 const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const UNIT_PATH: &str = "/org/freedesktop/systemd1/unit/trusttunnel_2eservice";
+const UNIT_INTERFACE: &str = "org.freedesktop.systemd1.Unit";
 
 // ListUnitsByNames returns a(ssssssouso).
 type UnitRow = (
@@ -33,8 +38,7 @@ fn decode_status(reply: &glib::Variant) -> Result<Option<String>, glib::Error> {
         .map(|row| format!("{} / {}", row.2, row.3)))
 }
 
-pub async fn read_status() -> Result<Option<String>, glib::Error> {
-    let bus = gio::bus_get_future(gio::BusType::System).await?;
+async fn read_status(bus: &gio::DBusConnection) -> Result<Option<String>, glib::Error> {
     let parameters = (vec![UNIT],).to_variant();
     let reply = bus
         .call_future(
@@ -50,6 +54,96 @@ pub async fn read_status() -> Result<Option<String>, glib::Error> {
         .await?;
 
     decode_status(&reply)
+}
+
+type Status = Result<Option<String>, glib::Error>;
+
+/// Listen for changes to the dedicated service without periodic polling.
+/// Dropping the monitor future releases the local signal subscriptions.
+pub async fn monitor(on_status: impl Fn(Status) + 'static) {
+    let bus = match gio::bus_get_future(gio::BusType::System).await {
+        Ok(bus) => bus,
+        Err(error) => {
+            on_status(Err(error));
+            return;
+        }
+    };
+
+    let on_status = Rc::new(on_status);
+    let refresh = {
+        let bus = bus.clone();
+        let on_status = on_status.clone();
+        let busy = Rc::new(Cell::new(false));
+        let dirty = Rc::new(Cell::new(false));
+        Rc::new(move || {
+            dirty.set(true);
+            if busy.replace(true) {
+                return;
+            }
+            let bus = bus.clone();
+            let busy = busy.clone();
+            let dirty = dirty.clone();
+            let on_status = on_status.clone();
+            glib::MainContext::default().spawn_local(async move {
+                while dirty.replace(false) {
+                    let result = read_status(&bus).await;
+                    // A newer event arrived during the request: refresh again.
+                    if !dirty.get() {
+                        on_status(result);
+                    }
+                }
+                busy.set(false);
+            });
+        })
+    };
+
+    let mut subscriptions = Vec::new();
+    for member in ["UnitNew", "UnitRemoved"] {
+        let refresh = refresh.clone();
+        subscriptions.push(bus.subscribe_to_signal(
+            Some(DESTINATION),
+            Some(MANAGER),
+            Some(member),
+            Some(MANAGER_PATH),
+            Some(UNIT),
+            gio::DBusSignalFlags::NONE,
+            move |_| refresh(),
+        ));
+    }
+
+    let on_change = refresh.clone();
+    subscriptions.push(bus.subscribe_to_signal(
+        Some(DESTINATION),
+        Some("org.freedesktop.DBus.Properties"),
+        Some("PropertiesChanged"),
+        Some(UNIT_PATH),
+        Some(UNIT_INTERFACE),
+        gio::DBusSignalFlags::NONE,
+        move |_| on_change(),
+    ));
+
+    // systemd requires an explicit Subscribe call to enable its signals.
+    if let Err(error) = bus
+        .call_future(
+            Some(DESTINATION),
+            MANAGER_PATH,
+            MANAGER,
+            "Subscribe",
+            None,
+            None,
+            gio::DBusCallFlags::NONE,
+            5_000,
+        )
+        .await
+    {
+        on_status(Err(error));
+        return;
+    }
+
+    refresh();
+    // Keep the RAII subscriptions alive until the window closes.
+    std::future::pending::<()>().await;
+    drop(subscriptions);
 }
 
 #[cfg(test)]
