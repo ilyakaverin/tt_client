@@ -19,7 +19,7 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - name: Install Fedora build dependencies
-        run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip findutils
+        run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip findutils rpm-build desktop-file-utils systemd-rpm-macros shadow-utils util-linux
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -48,5 +48,32 @@ jobs:
           path: |
             trusttunnel-gui-fedora44-x86_64.tar.gz
             Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build experimental GUI RPM
+        run: |
+          version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
+          test "$version" = 0.1.0
+          useradd --create-home rpm-builder
+          runuser -u rpm-builder -- mkdir -p /home/rpm-builder/rpmbuild/SOURCES
+          stage=$(mktemp -d)
+          bundle="$stage/trusttunnel-gui-$version"
+          mkdir -p "$bundle/packaging"
+          install -m 0755 target/release/trusttunnel-gui "$bundle/trusttunnel-gui"
+          cp -r packaging/desktop packaging/systemd packaging/polkit "$bundle/packaging/"
+          tar -czf /home/rpm-builder/rpmbuild/SOURCES/trusttunnel-gui-$version.tar.gz -C "$stage" "trusttunnel-gui-$version"
+          chmod 0644 /home/rpm-builder/rpmbuild/SOURCES/trusttunnel-gui-$version.tar.gz
+          install -m 0644 packaging/rpm/trusttunnel-gui.spec /tmp/trusttunnel-gui.spec
+          runuser -u rpm-builder -- rpmbuild -bb --define "_topdir /home/rpm-builder/rpmbuild" /tmp/trusttunnel-gui.spec
+          mkdir -p gui-rpm
+          cp /home/rpm-builder/rpmbuild/RPMS/x86_64/trusttunnel-gui-*.rpm gui-rpm/
+          rpm -qpl gui-rpm/*.rpm
+          rpm -qpR gui-rpm/*.rpm
+          rpm -qp --scripts gui-rpm/*.rpm
+          sha256sum gui-rpm/*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-gui-rpm-x86_64
+          path: gui-rpm/*.rpm
           if-no-files-found: error
           retention-days: 7
