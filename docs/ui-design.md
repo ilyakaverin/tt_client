@@ -23,5 +23,10 @@ preserve keyboard navigation, focus indication and accessible labels.
 Detailed settings, error presentation, themes and other screens remain
 to be discussed. Do not claim Connected based solely on systemd ActiveState.
 
-This document does not implement the UI. The development service controls
-remain temporary until the state model and readiness semantics are validated.
+The initial main window is implemented in src/main.rs with GTK CSS embedded
+at compile time from src/style.css. The settings icon is disabled until the
+settings screen is agreed and implemented. Errors are only shown on demand
+when an operation fails. The running service is shown as unverified, with a
+neutral/amber indicator, until actual tunnel readiness is implemented.
+No green Connected state is fabricated. Visual review, keyboard navigation,
+theme interactions and HiDPI behavior still require a Fedora desktop test.

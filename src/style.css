@@ -1,0 +1,97 @@
+/* Scoped to our window; no custom renderer, fonts or external assets. */
+.tt-window {
+    background-color: #ffffff;
+    color: #111111;
+}
+
+.tt-window headerbar {
+    background-color: #ffffff;
+    color: #111111;
+    background-image: none;
+    box-shadow: none;
+    border-bottom: 1px solid #eeeeee;
+}
+
+.tt-window .tt-title {
+    font-weight: 600;
+}
+
+.tt-window .tt-status-label {
+    font-size: 21px;
+    font-weight: 600;
+    color: #111111;
+}
+
+.tt-window .tt-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 4px;
+    background-color: #a3a3a3;
+}
+
+.tt-window .tt-pending .tt-dot {
+    background-color: #ad803a;
+}
+
+.tt-window .tt-error .tt-dot {
+    background-color: #b43c3c;
+}
+
+.tt-window button.tt-primary {
+    color: #ffffff;
+    background-color: #141414;
+    background-image: none;
+    border: 1px solid #141414;
+    border-radius: 6px;
+    box-shadow: none;
+    text-shadow: none;
+    min-height: 42px;
+    padding: 0 12px;
+    font-weight: 500;
+}
+
+.tt-window button.tt-primary:hover {
+    background-color: #303030;
+}
+
+.tt-window button.tt-primary:active {
+    background-color: #000000;
+}
+
+.tt-window button.tt-primary:disabled {
+    background-color: #e5e5e5;
+    border-color: #e5e5e5;
+    color: #666666;
+}
+
+.tt-window button.tt-primary:focus-visible {
+    outline: 2px solid #777777;
+    outline-offset: 2px;
+}
+
+.tt-window .tt-feedback {
+    font-size: 12px;
+    color: #a32f2f;
+}
+
+.tt-window .tt-footer {
+    padding-top: 12px;
+    border-top: 1px solid #eeeeee;
+}
+
+.tt-window .tt-meta {
+    font-size: 12px;
+    color: #666666;
+}
+
+.tt-window button.tt-settings {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    border-color: transparent;
+    color: #555555;
+}
+
+.tt-window button.tt-settings:disabled {
+    color: #999999;
+}

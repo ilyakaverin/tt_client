@@ -7,18 +7,47 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, Button, Label};
-use state::{Controls, ServiceState};
+use state::{Controls, Operation, ServiceState};
 
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
 
 fn render(controls: Controls, status: &Label, button: &Button) {
-    status.set_label(controls.service.label());
+    let (label, tone) = match controls.pending {
+        Some(Operation::Start) => ("Starting service…", "tt-pending"),
+        Some(Operation::Stop) => ("Stopping service…", "tt-pending"),
+        None => {
+            let tone = match controls.service {
+                ServiceState::Starting
+                | ServiceState::Stopping
+                | ServiceState::Busy
+                | ServiceState::RunningUnverified => "tt-pending",
+                ServiceState::Failed | ServiceState::Unavailable => "tt-error",
+                _ => "tt-neutral",
+            };
+            (controls.service.label(), tone)
+        }
+    };
+    status.set_label(label);
+    if let Some(row) = status.parent() {
+        row.set_css_classes(&["tt-status", tone]);
+    }
     button.set_label(controls.button_label());
     button.set_sensitive(controls.action().is_some());
 }
 
 fn main() -> gtk::glib::ExitCode {
     let app = Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            let provider = gtk::CssProvider::new();
+            provider.load_from_data(include_str!("style.css"));
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
     app.connect_activate(build_ui);
     app.run()
 }
@@ -31,26 +60,64 @@ fn build_ui(app: &Application) {
 
     let status = Label::new(None);
     status.set_wrap(true);
+    status.set_justify(gtk::Justification::Center);
+    status.add_css_class("tt-status-label");
 
-    let core_status = Label::new(Some("Checking installed core package…"));
-    core_status.set_wrap(true);
+    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    dot.set_size_request(8, 8);
+    dot.set_valign(gtk::Align::Center);
+    dot.add_css_class("tt-dot");
+
+    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    status_row.set_halign(gtk::Align::Center);
+    status_row.append(&dot);
+    status_row.append(&status);
+
+    let core_status = Label::new(Some("Checking core…"));
+    core_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    core_status.set_hexpand(true);
+    core_status.set_xalign(0.0);
+    core_status.add_css_class("tt-meta");
 
     let feedback = Label::new(None);
     feedback.set_wrap(true);
     feedback.set_visible(false);
+    feedback.add_css_class("tt-feedback");
 
     let button = Button::with_label("Connect");
+    button.add_css_class("tt-primary");
+    button.set_size_request(-1, 44);
     let controls = Rc::new(Cell::new(Controls::default()));
     render(controls.get(), &status, &button);
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_valign(gtk::Align::Center);
+    let center = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    center.set_vexpand(true);
+    center.set_valign(gtk::Align::Center);
+    center.append(&status_row);
+    center.append(&button);
+    center.append(&feedback);
+
+    let settings = Button::from_icon_name("emblem-system-symbolic");
+    settings.add_css_class("tt-settings");
+    settings.set_tooltip_text(Some("Settings (not available yet)"));
+    settings.set_sensitive(false);
+
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    footer.add_css_class("tt-footer");
+    footer.append(&core_status);
+    footer.append(&settings);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_margin_start(24);
     content.set_margin_end(24);
-    content.append(&status);
-    content.append(&button);
-    content.append(&core_status);
-    content.append(&feedback);
+    content.set_margin_bottom(16);
+    content.append(&center);
+    content.append(&footer);
+
+    let title = Label::new(Some("TrustTunnel"));
+    title.add_css_class("tt-title");
+    let header = gtk::HeaderBar::new();
+    header.set_title_widget(Some(&title));
 
     let window = ApplicationWindow::builder()
         .application(app)
@@ -59,6 +126,8 @@ fn build_ui(app: &Application) {
         .default_height(440)
         .child(&content)
         .build();
+    window.add_css_class("tt-window");
+    window.set_titlebar(Some(&header));
 
     {
         let controls = controls.clone();
@@ -127,6 +196,7 @@ fn build_ui(app: &Application) {
         };
         if let Some(label) = weak_core_status.upgrade() {
             label.set_label(&message);
+            label.set_tooltip_text(Some(&message));
         }
     });
 
