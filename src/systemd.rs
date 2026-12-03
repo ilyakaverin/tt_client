@@ -18,7 +18,7 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const UNIT_PATH: &str = "/org/freedesktop/systemd1/unit/trusttunnel_2eservice";
 const UNIT_INTERFACE: &str = "org.freedesktop.systemd1.Unit";
 
-// ListUnitsByNames returns a(ssssssouso).
+// ListUnitsByPatterns returns a(ssssssouso) without loading units.
 type UnitRow = (
     String,
     String,
@@ -32,7 +32,7 @@ type UnitRow = (
     ObjectPath,
 );
 
-fn decode_status(reply: &glib::Variant) -> Result<ServiceState, glib::Error> {
+fn decode_status(reply: &glib::Variant) -> Result<Option<ServiceState>, glib::Error> {
     let (rows,) = reply.get::<(Vec<UnitRow>,)>().ok_or_else(|| {
         glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected systemd reply")
     })?;
@@ -40,18 +40,19 @@ fn decode_status(reply: &glib::Variant) -> Result<ServiceState, glib::Error> {
     Ok(rows
         .into_iter()
         .find(|row| row.0 == UNIT)
-        .map(|row| ServiceState::from_unit(&row.2, &row.3, row.7, &row.8))
-        .unwrap_or(ServiceState::Missing))
+        .map(|row| ServiceState::from_unit(&row.2, &row.3, row.7, &row.8)))
 }
 
 async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Error> {
-    let parameters = (vec![UNIT],).to_variant();
+    // ListUnitsByNames loads even missing units, which can trigger UnitNew
+    // and UnitRemoved repeatedly. Query only loaded units, then unit files.
+    let parameters = (Vec::<String>::new(), vec![UNIT]).to_variant();
     let reply = bus
         .call_future(
             Some(DESTINATION),
             MANAGER_PATH,
             MANAGER,
-            "ListUnitsByNames",
+            "ListUnitsByPatterns",
             Some(&parameters),
             None,
             gio::DBusCallFlags::NONE,
@@ -59,7 +60,37 @@ async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Er
         )
         .await?;
 
-    decode_status(&reply)
+    if let Some(state) = decode_status(&reply)? {
+        return Ok(state);
+    }
+
+    let files = bus
+        .call_future(
+            Some(DESTINATION),
+            MANAGER_PATH,
+            MANAGER,
+            "ListUnitFilesByPatterns",
+            Some(&parameters),
+            None,
+            gio::DBusCallFlags::NONE,
+            5_000,
+        )
+        .await?;
+    decode_unit_files(&files)
+}
+
+fn decode_unit_files(reply: &glib::Variant) -> Result<ServiceState, glib::Error> {
+    let (files,) = reply.get::<(Vec<(String, String)>,)>().ok_or_else(|| {
+        glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected unit file reply")
+    })?;
+    Ok(files
+        .iter()
+        .find(|(path, _)| path.rsplit('/').next() == Some(UNIT))
+        .map_or(ServiceState::Missing, |(_, state)| match state.as_str() {
+            "enabled" | "enabled-runtime" | "disabled" | "static" | "indirect"
+            | "linked" | "linked-runtime" | "generated" => ServiceState::Inactive,
+            _ => ServiceState::Unavailable,
+        }))
 }
 
 type Status = Result<ServiceState, glib::Error>;
@@ -226,6 +257,20 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
         ));
     }
 
+    // Unit file changes and manager reload can change the unloaded state.
+    for member in ["UnitFilesChanged", "Reloading"] {
+        let refresh = refresh.clone();
+        subscriptions.push(bus.subscribe_to_signal(
+            Some(DESTINATION),
+            Some(MANAGER),
+            Some(member),
+            Some(MANAGER_PATH),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |_| refresh(),
+        ));
+    }
+
     // External job changes can affect controls even without an ActiveState change.
     for member in ["JobNew", "JobRemoved"] {
         let refresh = refresh.clone();
@@ -316,7 +361,7 @@ mod tests {
     #[test]
     fn empty_result_is_not_a_connected_tunnel() {
         let reply = (Vec::<UnitRow>::new(),).to_variant();
-        assert_eq!(decode_status(&reply).unwrap(), ServiceState::Missing);
+        assert_eq!(decode_status(&reply).unwrap(), None);
     }
 
     #[test]
@@ -343,7 +388,21 @@ mod tests {
         let reply = (vec![row],).to_variant();
         assert_eq!(
             decode_status(&reply).unwrap(),
-            ServiceState::RunningUnverified
+            Some(ServiceState::RunningUnverified)
         );
+    }
+
+    #[test]
+    fn unloaded_unit_files_distinguish_missing_inactive_and_masked() {
+        let empty = (Vec::<(String, String)>::new(),).to_variant();
+        assert_eq!(decode_unit_files(&empty).unwrap(), ServiceState::Missing);
+        for (state, expected) in [
+            ("disabled", ServiceState::Inactive),
+            ("static", ServiceState::Inactive),
+            ("masked", ServiceState::Unavailable),
+        ] {
+            let files = (vec![(format!("/usr/lib/systemd/system/{UNIT}"), state)],).to_variant();
+            assert_eq!(decode_unit_files(&files).unwrap(), expected);
+        }
     }
 }
