@@ -1,4 +1,4 @@
-//! Read-only systemd integration. Unit state is not tunnel readiness.
+//! Dedicated systemd service integration. Unit state is not tunnel readiness.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -57,6 +57,53 @@ async fn read_status(bus: &gio::DBusConnection) -> Result<Option<String>, glib::
 }
 
 type Status = Result<Option<String>, glib::Error>;
+
+#[derive(Clone, Copy)]
+pub enum Operation {
+    Start,
+    Stop,
+}
+
+impl Operation {
+    fn method(self) -> &'static str {
+        match self {
+            Self::Start => "StartUnit",
+            Self::Stop => "StopUnit",
+        }
+    }
+}
+
+// No arbitrary unit names, job modes or interactive authorization.
+pub async fn request(operation: Operation) -> Result<(), glib::Error> {
+    let bus = gio::bus_get_future(gio::BusType::System).await?;
+    let parameters = (UNIT, "fail").to_variant();
+    let reply = bus
+        .call_future(
+            Some(DESTINATION),
+            MANAGER_PATH,
+            MANAGER,
+            operation.method(),
+            Some(&parameters),
+            None,
+            gio::DBusCallFlags::NONE,
+            15_000,
+        )
+        .await?;
+    let (_job,) = reply.get::<(ObjectPath,)>().ok_or_else(|| {
+        glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected job reply")
+    })?;
+    // Acceptance of the job is not proof of completion or tunnel readiness.
+    Ok(())
+}
+
+pub fn available_controls(state: Option<&str>) -> (bool, bool) {
+    match state {
+        Some("loaded / inactive" | "loaded / failed") => (true, false),
+        Some("loaded / active" | "loaded / activating" | "loaded / reloading") => (false, true),
+        _ => (false, false),
+    }
+}
+
 
 /// Listen for changes to the dedicated service without periodic polling.
 /// Dropping the monitor future releases the local signal subscriptions.
@@ -149,6 +196,16 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controls_follow_known_service_states() {
+        assert_eq!(available_controls(None), (false, false));
+        assert_eq!(available_controls(Some("loaded / inactive")), (true, false));
+        assert_eq!(available_controls(Some("loaded / failed")), (true, false));
+        assert_eq!(available_controls(Some("loaded / active")), (false, true));
+        assert_eq!(available_controls(Some("loaded / deactivating")), (false, false));
+        assert_eq!(available_controls(Some("not-found / inactive")), (false, false));
+    }
 
     #[test]
     fn empty_result_is_not_a_connected_tunnel() {

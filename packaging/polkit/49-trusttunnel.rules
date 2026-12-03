@@ -1,0 +1,12 @@
+// Proposed policy. Install only after verifying the root-owned dedicated unit.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "trusttunnel.service" &&
+        (action.lookup("verb") === "start" ||
+         action.lookup("verb") === "stop") &&
+        subject.local && subject.active &&
+        subject.isInGroup("trusttunnel")) {
+        return polkit.Result.YES;
+    }
+    // Other requests continue through existing system policy.
+});
