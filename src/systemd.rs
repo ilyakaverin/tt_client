@@ -87,8 +87,8 @@ fn decode_unit_files(reply: &glib::Variant) -> Result<ServiceState, glib::Error>
         .iter()
         .find(|(path, _)| path.rsplit('/').next() == Some(UNIT))
         .map_or(ServiceState::Missing, |(_, state)| match state.as_str() {
-            "enabled" | "enabled-runtime" | "disabled" | "static" | "indirect"
-            | "linked" | "linked-runtime" | "generated" => ServiceState::Inactive,
+            "enabled" | "enabled-runtime" | "disabled" | "static" | "indirect" | "linked"
+            | "linked-runtime" | "generated" => ServiceState::Inactive,
             _ => ServiceState::Unavailable,
         }))
 }
