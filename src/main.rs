@@ -1,4 +1,5 @@
 mod core_package;
+mod state;
 mod systemd;
 
 use std::cell::Cell;
@@ -6,21 +7,14 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, Button, Label};
+use state::{Controls, ServiceState};
 
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
 
-#[derive(Default)]
-struct Controls {
-    available: Cell<(bool, bool)>,
-    pending: Cell<bool>,
-}
-
-impl Controls {
-    fn apply(&self, start: &Button, stop: &Button) {
-        let (can_start, can_stop) = self.available.get();
-        start.set_sensitive(can_start && !self.pending.get());
-        stop.set_sensitive(can_stop && !self.pending.get());
-    }
+fn render(controls: Controls, status: &Label, button: &Button) {
+    status.set_label(controls.service.label());
+    button.set_label(controls.button_label());
+    button.set_sensitive(controls.action().is_some());
 }
 
 fn main() -> gtk::glib::ExitCode {
@@ -35,7 +29,7 @@ fn build_ui(app: &Application) {
         return;
     }
 
-    let status = Label::new(Some("Checking systemd service…"));
+    let status = Label::new(None);
     status.set_wrap(true);
 
     let core_status = Label::new(Some("Checking installed core package…"));
@@ -43,77 +37,67 @@ fn build_ui(app: &Application) {
 
     let feedback = Label::new(None);
     feedback.set_wrap(true);
+    feedback.set_visible(false);
 
-    let start = Button::with_label("Start service");
-    let stop = Button::with_label("Stop service");
-    let controls = Rc::new(Controls::default());
-    controls.apply(&start, &stop);
+    let button = Button::with_label("Connect");
+    let controls = Rc::new(Cell::new(Controls::default()));
+    render(controls.get(), &status, &button);
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_valign(gtk::Align::Center);
-    content.set_margin_start(16);
-    content.set_margin_end(16);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
     content.append(&status);
+    content.append(&button);
     content.append(&core_status);
-    content.append(&start);
-    content.append(&stop);
     content.append(&feedback);
 
     let window = ApplicationWindow::builder()
         .application(app)
         .title("TrustTunnel")
         .default_width(360)
-        .default_height(480)
+        .default_height(440)
         .child(&content)
         .build();
 
-    for (button, operation) in [
-        (&start, systemd::Operation::Start),
-        (&stop, systemd::Operation::Stop),
-    ] {
+    {
         let controls = controls.clone();
-        let weak_start = start.downgrade();
-        let weak_stop = stop.downgrade();
+        let weak_status = status.downgrade();
         let weak_feedback = feedback.downgrade();
-        button.connect_clicked(move |_| {
-            let allowed = match operation {
-                systemd::Operation::Start => controls.available.get().0,
-                systemd::Operation::Stop => controls.available.get().1,
-            };
-            if !allowed || controls.pending.replace(true) {
-                return;
-            }
-            let (Some(start), Some(stop), Some(feedback)) = (
-                weak_start.upgrade(),
-                weak_stop.upgrade(),
-                weak_feedback.upgrade(),
-            ) else {
-                controls.pending.set(false);
+        button.connect_clicked(move |button| {
+            let mut current = controls.get();
+            let Some(operation) = current.action() else {
                 return;
             };
-            controls.apply(&start, &stop);
-            feedback.set_label("Requesting systemd operation…");
+            let (Some(status), Some(feedback)) =
+                (weak_status.upgrade(), weak_feedback.upgrade())
+            else {
+                return;
+            };
+            current.pending = Some(operation);
+            controls.set(current);
+            render(current, &status, button);
+            feedback.set_visible(false);
 
             let controls = controls.clone();
-            let weak_start = weak_start.clone();
-            let weak_stop = weak_stop.clone();
+            let weak_status = weak_status.clone();
             let weak_feedback = weak_feedback.clone();
+            let weak_button = button.downgrade();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = systemd::request(operation).await;
-                controls.pending.set(false);
-                if let (Some(start), Some(stop), Some(feedback)) = (
-                    weak_start.upgrade(),
-                    weak_stop.upgrade(),
+                let mut current = controls.get();
+                current.pending = None;
+                controls.set(current);
+
+                if let (Some(status), Some(button), Some(feedback)) = (
+                    weak_status.upgrade(),
+                    weak_button.upgrade(),
                     weak_feedback.upgrade(),
                 ) {
-                    controls.apply(&start, &stop);
-                    match result {
-                        Ok(()) => {
-                            feedback.set_label("Service job accepted; awaiting state changes.")
-                        }
-                        Err(error) => {
-                            feedback.set_label(&format!("Service request failed: {error}"))
-                        }
+                    render(current, &status, &button);
+                    if let Err(error) = result {
+                        feedback.set_label(&format!("Service request failed: {error}"));
+                        feedback.set_visible(true);
                     }
                 }
             });
@@ -121,23 +105,14 @@ fn build_ui(app: &Application) {
     }
 
     let weak_status = status.downgrade();
-    let weak_start = start.downgrade();
-    let weak_stop = stop.downgrade();
+    let weak_button = button.downgrade();
     let monitor = gtk::glib::MainContext::default().spawn_local(async move {
         systemd::monitor(move |result| {
-            controls.available.set(systemd::available_controls(
-                result.as_ref().ok().and_then(|v| v.as_deref()),
-            ));
-            if let (Some(start), Some(stop)) = (weak_start.upgrade(), weak_stop.upgrade()) {
-                controls.apply(&start, &stop);
-            }
-            let message = match result {
-                Ok(Some(state)) => format!("Service: {state}"),
-                Ok(None) => "Service not reported by systemd".to_owned(),
-                Err(_) => "Unable to monitor service state".to_owned(),
-            };
-            if let Some(status) = weak_status.upgrade() {
-                status.set_label(&message);
+            let mut current = controls.get();
+            current.service = result.unwrap_or(ServiceState::Unavailable);
+            controls.set(current);
+            if let (Some(status), Some(button)) = (weak_status.upgrade(), weak_button.upgrade()) {
+                render(current, &status, &button);
             }
         })
         .await;
@@ -146,8 +121,8 @@ fn build_ui(app: &Application) {
     let weak_core_status = core_status.downgrade();
     let core_query = gtk::glib::MainContext::default().spawn_local(async move {
         let message = match core_package::installed_version().await {
-            Ok(version) => format!("Installed core RPM: {version}"),
-            Err(_) => "Core RPM version unavailable".to_owned(),
+            Ok(version) => format!("Core {version}"),
+            Err(_) => "Core version unavailable".to_owned(),
         };
         if let Some(label) = weak_core_status.upgrade() {
             label.set_label(&message);

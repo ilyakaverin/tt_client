@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::state::{Operation, ServiceState};
 use gtk::gio;
 use gtk::glib::{self, variant::ObjectPath, variant::ToVariant};
 
@@ -27,7 +28,7 @@ type UnitRow = (
     ObjectPath,
 );
 
-fn decode_status(reply: &glib::Variant) -> Result<Option<String>, glib::Error> {
+fn decode_status(reply: &glib::Variant) -> Result<ServiceState, glib::Error> {
     let (rows,) = reply.get::<(Vec<UnitRow>,)>().ok_or_else(|| {
         glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected systemd reply")
     })?;
@@ -35,10 +36,11 @@ fn decode_status(reply: &glib::Variant) -> Result<Option<String>, glib::Error> {
     Ok(rows
         .into_iter()
         .find(|row| row.0 == UNIT)
-        .map(|row| format!("{} / {}", row.2, row.3)))
+        .map(|row| ServiceState::from_unit(&row.2, &row.3, row.7, &row.8))
+        .unwrap_or(ServiceState::Missing))
 }
 
-async fn read_status(bus: &gio::DBusConnection) -> Result<Option<String>, glib::Error> {
+async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Error> {
     let parameters = (vec![UNIT],).to_variant();
     let reply = bus
         .call_future(
@@ -56,13 +58,7 @@ async fn read_status(bus: &gio::DBusConnection) -> Result<Option<String>, glib::
     decode_status(&reply)
 }
 
-type Status = Result<Option<String>, glib::Error>;
-
-#[derive(Clone, Copy)]
-pub enum Operation {
-    Start,
-    Stop,
-}
+type Status = Result<ServiceState, glib::Error>;
 
 impl Operation {
     fn method(self) -> &'static str {
@@ -94,14 +90,6 @@ pub async fn request(operation: Operation) -> Result<(), glib::Error> {
         .ok_or_else(|| glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected job reply"))?;
     // Acceptance of the job is not proof of completion or tunnel readiness.
     Ok(())
-}
-
-pub fn available_controls(state: Option<&str>) -> (bool, bool) {
-    match state {
-        Some("loaded / inactive" | "loaded / failed") => (true, false),
-        Some("loaded / active" | "loaded / activating" | "loaded / reloading") => (false, true),
-        _ => (false, false),
-    }
 }
 
 /// Listen for changes to the dedicated service without periodic polling.
@@ -197,25 +185,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn controls_follow_known_service_states() {
-        assert_eq!(available_controls(None), (false, false));
-        assert_eq!(available_controls(Some("loaded / inactive")), (true, false));
-        assert_eq!(available_controls(Some("loaded / failed")), (true, false));
-        assert_eq!(available_controls(Some("loaded / active")), (false, true));
-        assert_eq!(
-            available_controls(Some("loaded / deactivating")),
-            (false, false)
-        );
-        assert_eq!(
-            available_controls(Some("not-found / inactive")),
-            (false, false)
-        );
-    }
-
-    #[test]
     fn empty_result_is_not_a_connected_tunnel() {
         let reply = (Vec::<UnitRow>::new(),).to_variant();
-        assert_eq!(decode_status(&reply).unwrap(), None);
+        assert_eq!(decode_status(&reply).unwrap(), ServiceState::Missing);
     }
 
     #[test]
@@ -241,8 +213,8 @@ mod tests {
         );
         let reply = (vec![row],).to_variant();
         assert_eq!(
-            decode_status(&reply).unwrap().as_deref(),
-            Some("loaded / active")
+            decode_status(&reply).unwrap(),
+            ServiceState::RunningUnverified
         );
     }
 }

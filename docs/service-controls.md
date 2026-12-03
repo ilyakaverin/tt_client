@@ -1,9 +1,12 @@
 # Service controls and authorization
 
-The development UI exposes Start service and Stop service. The Rust layer
+The development UI exposes one primary Connect/Disconnect/Retry button.
+A pure Rust state model maps load/active state and queued job metadata to
+available actions. Unknown or transitional states disable the action.
+The running service is explicitly labeled as VPN unverified. The Rust layer
 sends StartUnit/StopUnit for the fixed trusttunnel.service name, with job
-mode fail and no interactive authorization flag. Buttons follow observed
-unit state and are disabled while a D-Bus request is in flight. Acceptance
+mode fail and no interactive authorization flag. The button follows observed
+unit state and is disabled while a D-Bus request is in flight. Acceptance
 of a job is not completion; subsequent systemd state signals update the
 service label. A D-Bus error or timeout does not prove that no job ran.
 A job may still be pending after the request completes; job tracking and
