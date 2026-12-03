@@ -1,0 +1,52 @@
+name: Fedora build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:44
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Install Fedora build dependencies
+        run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip findutils
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve dependencies
+        run: |
+          rustc --version
+          cargo --version
+          pkg-config --modversion gtk4
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Build release
+        run: cargo build --release --locked
+      - name: Inspect and archive binary
+        run: |
+          ls -lh target/release/trusttunnel-gui
+          ldd target/release/trusttunnel-gui
+          tar -czf trusttunnel-gui-fedora44-x86_64.tar.gz -C target/release trusttunnel-gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trusttunnel-gui-fedora44-x86_64
+          path: |
+            trusttunnel-gui-fedora44-x86_64.tar.gz
+            Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
