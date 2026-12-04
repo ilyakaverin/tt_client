@@ -16,10 +16,23 @@
     font-weight: 600;
 }
 
-.tt-window .tt-status-label {
-    font-size: 21px;
+.tt-window .tt-profile-card {
+    border: 1px solid #e2e2e2;
+    border-radius: 8px;
+    padding: 14px;
+    background-color: #fafafa;
+}
+
+.tt-window .tt-profile-name {
+    font-size: 18px;
     font-weight: 600;
     color: #111111;
+}
+
+.tt-window .tt-status-label {
+    font-size: 12px;
+    font-weight: 400;
+    color: #666666;
 }
 
 .tt-window .tt-dot {

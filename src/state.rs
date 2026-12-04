@@ -90,14 +90,13 @@ pub struct Controls {
 
 impl Controls {
     pub fn action(self) -> Option<Operation> {
-        if self.pending.is_some() {
-            None
-        } else if self.has_profile == Some(false)
-            && self.service.action() == Some(Operation::Start)
+        let action = self.service.action();
+        if self.pending.is_some()
+            || (self.has_profile == Some(false) && action == Some(Operation::Start))
         {
             None
         } else {
-            self.service.action()
+            action
         }
     }
 

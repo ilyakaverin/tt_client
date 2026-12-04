@@ -62,12 +62,11 @@ fn service_stopped() -> io::Result<bool> {
         .env_clear()
         .env("LC_ALL", "C")
         .output()?;
-    let text = std::str::from_utf8(&output.stdout)
-        .map_err(|_| io::ErrorKind::InvalidData)?;
+    let text = std::str::from_utf8(&output.stdout).map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(output.status.success()
-        && text.lines().any(|line| {
-            matches!(line, "ActiveState=inactive" | "ActiveState=failed")
-        })
+        && text
+            .lines()
+            .any(|line| matches!(line, "ActiveState=inactive" | "ActiveState=failed"))
         && text.lines().any(|line| line == "Job=0"))
 }
 

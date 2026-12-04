@@ -66,7 +66,9 @@ fn build_ui(app: &Application) {
 
     let status = Label::new(None);
     status.set_wrap(true);
-    status.set_justify(gtk::Justification::Center);
+    status.set_justify(gtk::Justification::Left);
+    status.set_xalign(0.0);
+    status.set_hexpand(true);
     status.add_css_class("tt-status-label");
 
     let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -75,7 +77,7 @@ fn build_ui(app: &Application) {
     dot.add_css_class("tt-dot");
 
     let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    status_row.set_halign(gtk::Align::Center);
+    status_row.set_halign(gtk::Align::Fill);
     status_row.append(&dot);
     status_row.append(&status);
 
@@ -101,8 +103,15 @@ fn build_ui(app: &Application) {
     center.set_valign(gtk::Align::Center);
     let profile_name = Label::new(Some("Checking profile…"));
     profile_name.set_wrap(true);
-    center.append(&profile_name);
-    center.append(&status_row);
+    profile_name.set_xalign(0.0);
+    profile_name.add_css_class("tt-profile-name");
+
+    let profile_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    profile_card.add_css_class("tt-profile-card");
+    profile_card.set_hexpand(true);
+    profile_card.append(&profile_name);
+    profile_card.append(&status_row);
+    center.append(&profile_card);
     center.append(&button);
     center.append(&feedback);
 
@@ -151,15 +160,18 @@ fn build_ui(app: &Application) {
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = profile_inventory::list().await;
             let mut current = controls.get();
-            current.has_profile = result.as_ref().ok().map(|items| {
-                items.iter().any(|item| item.id == "current")
-            });
+            current.has_profile = result
+                .as_ref()
+                .ok()
+                .map(|items| items.iter().any(|item| item.id == "current"));
             controls.set(current);
             if let Some(label) = weak_label.upgrade() {
                 match result {
                     Ok(items) => {
                         let selected = items.iter().find(|item| item.id == "current");
-                        label.set_label(selected.map_or("No profile selected", |item| item.name.as_str()));
+                        label.set_label(
+                            selected.map_or("No profile selected", |item| item.name.as_str()),
+                        );
                     }
                     Err(_) => label.set_label("Profile unavailable"),
                 }
