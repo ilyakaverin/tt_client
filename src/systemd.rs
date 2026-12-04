@@ -8,7 +8,7 @@ use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use crate::state::{Operation, ServiceState};
-use gtk::gio;
+use gtk::gio::{self, prelude::*};
 use gtk::glib::{self, variant::ObjectPath, variant::ToVariant};
 
 const UNIT: &str = "trusttunnel.service";
@@ -43,13 +43,13 @@ fn decode_status(reply: &glib::Variant) -> Result<Option<ServiceState>, glib::Er
         .map(|row| ServiceState::from_unit(&row.2, &row.3, row.7, &row.8)))
 }
 
-async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Error> {
+async fn read_status(bus: &gio::DBusConnection, destination: &str) -> Status {
     // ListUnitsByNames loads even missing units, which can trigger UnitNew
     // and UnitRemoved repeatedly. Query only loaded units, then unit files.
     let parameters = (Vec::<String>::new(), vec![UNIT]).to_variant();
     let reply = bus
         .call_future(
-            Some(DESTINATION),
+            Some(destination),
             MANAGER_PATH,
             MANAGER,
             "ListUnitsByPatterns",
@@ -66,7 +66,7 @@ async fn read_status(bus: &gio::DBusConnection) -> Result<ServiceState, glib::Er
 
     let files = bus
         .call_future(
-            Some(DESTINATION),
+            Some(destination),
             MANAGER_PATH,
             MANAGER,
             "ListUnitFilesByPatterns",
@@ -97,7 +97,7 @@ type Status = Result<ServiceState, glib::Error>;
 
 pub async fn current_state() -> Result<ServiceState, glib::Error> {
     let bus = gio::bus_get_future(gio::BusType::System).await?;
-    read_status(&bus).await
+    read_status(&bus, DESTINATION).await
 }
 
 #[derive(Default)]
@@ -204,56 +204,139 @@ pub async fn request(operation: Operation) -> Result<(), glib::Error> {
     .await
 }
 
-/// Listen for changes to the dedicated service without periodic polling.
-/// Dropping the monitor future releases the local signal subscriptions.
+#[derive(Default)]
+struct Refresh {
+    dirty: Cell<bool>,
+    waiter: RefCell<Option<Waker>>,
+}
+
+impl Refresh {
+    fn request(&self) {
+        self.dirty.set(true);
+        if let Some(waiter) = self.waiter.take() {
+            waiter.wake();
+        }
+    }
+
+    async fn wait(&self) {
+        poll_fn(|cx| {
+            if self.dirty.get() {
+                Poll::Ready(())
+            } else {
+                self.waiter.replace(Some(cx.waker().clone()));
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+}
+
+#[derive(Default)]
+struct OwnerTask(RefCell<Option<glib::JoinHandle<()>>>);
+
+impl OwnerTask {
+    fn cancel(&self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for OwnerTask {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+struct OwnerSubscription {
+    proxy: gio::DBusProxy,
+    handler: Option<glib::SignalHandlerId>,
+    task: Rc<OwnerTask>,
+}
+
+impl Drop for OwnerSubscription {
+    fn drop(&mut self) {
+        if let Some(handler) = self.handler.take() {
+            self.proxy.disconnect(handler);
+        }
+        self.task.cancel();
+    }
+}
+
+/// Follow the manager's owner on the system bus without periodic polling.
 pub async fn monitor(on_status: impl Fn(Status) + 'static) {
-    let bus = match gio::bus_get_future(gio::BusType::System).await {
-        Ok(bus) => bus,
+    let proxy = gio::DBusProxy::for_bus_future(
+        gio::BusType::System,
+        gio::DBusProxyFlags::DO_NOT_AUTO_START
+            | gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES
+            | gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS,
+        None,
+        DESTINATION,
+        MANAGER_PATH,
+        MANAGER,
+    )
+    .await;
+    let proxy = match proxy {
+        Ok(proxy) => proxy,
         Err(error) => {
             on_status(Err(error));
             return;
         }
     };
-
-    let on_status = Rc::new(on_status);
-    let refresh = {
-        let bus = bus.clone();
-        let on_status = on_status.clone();
-        let busy = Rc::new(Cell::new(false));
-        let dirty = Rc::new(Cell::new(false));
-        Rc::new(move || {
-            dirty.set(true);
-            if busy.replace(true) {
+    let on_status: Rc<dyn Fn(Status)> = Rc::new(on_status);
+    let task = Rc::new(OwnerTask::default());
+    let update = {
+        let task = task.clone();
+        let previous = RefCell::new(None);
+        move |proxy: &gio::DBusProxy| {
+            let owner = proxy.name_owner();
+            if previous.borrow().as_ref() == Some(&owner) {
                 return;
             }
-            let bus = bus.clone();
-            let busy = busy.clone();
-            let dirty = dirty.clone();
-            let on_status = on_status.clone();
-            glib::MainContext::default().spawn_local(async move {
-                while dirty.replace(false) {
-                    let result = read_status(&bus).await;
-                    // A newer event arrived during the request: refresh again.
-                    if !dirty.get() {
-                        on_status(result);
-                    }
-                }
-                busy.set(false);
-            });
-        })
+            previous.replace(Some(owner.clone()));
+            let replacing = task.0.borrow().is_some();
+            task.cancel();
+            if replacing || owner.is_none() {
+                on_status(Err(glib::Error::new(
+                    gio::IOErrorEnum::NotConnected,
+                    "systemd manager is unavailable",
+                )));
+            }
+            if let Some(owner) = owner {
+                task.0
+                    .replace(Some(glib::MainContext::default().spawn_local(
+                        monitor_owner(proxy.connection(), owner, on_status.clone()),
+                    )));
+            }
+        }
     };
+    update(&proxy);
+    let handler = proxy.connect_notify_local(Some("g-name-owner"), move |proxy, _| update(proxy));
+    let _subscription = OwnerSubscription {
+        proxy,
+        handler: Some(handler),
+        task,
+    };
+    std::future::pending::<()>().await;
+}
 
+async fn monitor_owner(
+    bus: gio::DBusConnection,
+    owner: glib::GString,
+    on_status: Rc<dyn Fn(Status)>,
+) {
+    let refresh = Rc::new(Refresh::default());
     let mut subscriptions = Vec::new();
     for member in ["UnitNew", "UnitRemoved"] {
         let refresh = refresh.clone();
         subscriptions.push(bus.subscribe_to_signal(
-            Some(DESTINATION),
+            Some(&owner),
             Some(MANAGER),
             Some(member),
             Some(MANAGER_PATH),
             Some(UNIT),
             gio::DBusSignalFlags::NONE,
-            move |_| refresh(),
+            move |_| refresh.request(),
         ));
     }
 
@@ -261,13 +344,13 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
     for member in ["UnitFilesChanged", "Reloading"] {
         let refresh = refresh.clone();
         subscriptions.push(bus.subscribe_to_signal(
-            Some(DESTINATION),
+            Some(&owner),
             Some(MANAGER),
             Some(member),
             Some(MANAGER_PATH),
             None,
             gio::DBusSignalFlags::NONE,
-            move |_| refresh(),
+            move |_| refresh.request(),
         ));
     }
 
@@ -275,7 +358,7 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
     for member in ["JobNew", "JobRemoved"] {
         let refresh = refresh.clone();
         subscriptions.push(bus.subscribe_to_signal(
-            Some(DESTINATION),
+            Some(&owner),
             Some(MANAGER),
             Some(member),
             Some(MANAGER_PATH),
@@ -283,7 +366,7 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
             gio::DBusSignalFlags::NONE,
             move |signal| {
                 if signal.parameters.child_value(2).str() == Some(UNIT) {
-                    refresh();
+                    refresh.request();
                 }
             },
         ));
@@ -291,19 +374,19 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
 
     let on_change = refresh.clone();
     subscriptions.push(bus.subscribe_to_signal(
-        Some(DESTINATION),
+        Some(&owner),
         Some("org.freedesktop.DBus.Properties"),
         Some("PropertiesChanged"),
         Some(UNIT_PATH),
         Some(UNIT_INTERFACE),
         gio::DBusSignalFlags::NONE,
-        move |_| on_change(),
+        move |_| on_change.request(),
     ));
 
     // systemd requires an explicit Subscribe call to enable its signals.
     if let Err(error) = bus
         .call_future(
-            Some(DESTINATION),
+            Some(&owner),
             MANAGER_PATH,
             MANAGER,
             "Subscribe",
@@ -313,15 +396,22 @@ pub async fn monitor(on_status: impl Fn(Status) + 'static) {
             5_000,
         )
         .await
+        && gio::DBusError::remote_error(&error).as_deref()
+            != Some("org.freedesktop.systemd1.AlreadySubscribed")
     {
         on_status(Err(error));
         return;
     }
 
-    refresh();
-    // Keep the RAII subscriptions alive until the window closes.
-    std::future::pending::<()>().await;
-    drop(subscriptions);
+    loop {
+        refresh.dirty.set(false);
+        let result = read_status(&bus, &owner).await;
+        // Discard an outdated reply when a new event arrived during this read.
+        if !refresh.dirty.get() {
+            on_status(result);
+        }
+        refresh.wait().await;
+    }
 }
 
 #[cfg(test)]

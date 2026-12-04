@@ -265,9 +265,12 @@ fn build_ui(app: &Application) {
         }
     });
 
+    let tasks = Cell::new(Some((core_query, monitor)));
     window.connect_close_request(move |_| {
-        core_query.abort();
-        monitor.abort();
+        if let Some((core_query, monitor)) = tasks.take() {
+            core_query.abort();
+            monitor.abort();
+        }
         gtk::glib::Propagation::Proceed
     });
 
