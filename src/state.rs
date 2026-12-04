@@ -68,54 +68,6 @@ impl ServiceState {
             Self::Busy => "Service busy",
         }
     }
-
-    pub fn button_label(self) -> &'static str {
-        match self {
-            Self::RunningUnverified => "Disconnect",
-            Self::Starting => "Starting…",
-            Self::Stopping => "Stopping…",
-            Self::Failed => "Retry",
-            Self::Busy => "Please wait…",
-            _ => "Connect",
-        }
-    }
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Controls {
-    pub service: ServiceState,
-    pub pending: Option<Operation>,
-    pub has_profile: Option<bool>,
-    pub routing_pending: bool,
-}
-
-impl Controls {
-    pub fn action(self) -> Option<Operation> {
-        let action = self.service.action();
-        if self.pending.is_some()
-            || self.routing_pending
-            || (self.has_profile == Some(false) && action == Some(Operation::Start))
-        {
-            None
-        } else {
-            action
-        }
-    }
-
-    pub fn can_change_routing(self) -> bool {
-        self.has_profile == Some(true)
-            && !self.routing_pending
-            && self.pending.is_none()
-            && self.service.action() == Some(Operation::Start)
-    }
-
-    pub fn button_label(self) -> &'static str {
-        match self.pending {
-            Some(Operation::Start) => "Starting…",
-            Some(Operation::Stop) => "Stopping…",
-            None => self.service.button_label(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -176,17 +128,5 @@ mod tests {
         ] {
             assert_eq!(state.action(), None);
         }
-    }
-
-    #[test]
-    fn pending_request_disables_primary_action() {
-        let controls = Controls {
-            service: ServiceState::Inactive,
-            pending: Some(Operation::Start),
-            has_profile: None,
-            routing_pending: false,
-        };
-        assert_eq!(controls.action(), None);
-        assert_eq!(controls.button_label(), "Starting…");
     }
 }

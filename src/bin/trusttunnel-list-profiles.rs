@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use toml::{Table, Value};
-use trusttunnel_gui::routing::{Assignment, Catalog, MAX_DOCUMENT_BYTES};
+use trusttunnel_gui::routing::{Catalog, MAX_DOCUMENT_BYTES};
 
 fn row(id: &str, name: String) -> Table {
     let mut row = Table::new();
@@ -29,27 +29,6 @@ fn routing_catalog(directory: &Path) -> io::Result<Catalog> {
         .take(MAX_DOCUMENT_BYTES as u64 + 1)
         .read_to_string(&mut text)?;
     Catalog::parse(&text).map_err(|_| io::ErrorKind::InvalidData.into())
-}
-
-fn add_routing_metadata(row: &mut Table, catalog: &Catalog) {
-    let (assignment, name) = match catalog.selected_assignment() {
-        Assignment::Custom => ("custom", "Custom"),
-        Assignment::Default => ("default", "Default"),
-        Assignment::Named(id) => (id.as_str(), catalog.rulesets()[id].name.as_str()),
-    };
-    let choices = catalog
-        .rulesets()
-        .iter()
-        .map(|(id, ruleset)| (id.clone(), ruleset.name.clone().into()))
-        .collect::<Table>();
-    row.insert("routing_name".into(), name.into());
-    row.insert("routing_assignment".into(), assignment.into());
-    row.insert(
-        "routing_selected".into(),
-        catalog.selected().unwrap_or("").into(),
-    );
-    row.insert("routing_revision".into(), catalog.revision().into());
-    row.insert("routing_choices".into(), Value::Table(choices));
 }
 
 fn run() -> io::Result<()> {
@@ -73,7 +52,10 @@ fn run() -> io::Result<()> {
         Ok(name) => {
             let mut current = row("current", name);
             if let Ok(catalog) = routing_catalog(directory) {
-                add_routing_metadata(&mut current, &catalog);
+                current.insert(
+                    "routing_selected".into(),
+                    catalog.selected().unwrap_or("").into(),
+                );
             }
             rows.push(Value::Table(current));
         }

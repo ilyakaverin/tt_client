@@ -6,33 +6,7 @@ use gtk::gio;
 pub struct Item {
     pub id: String,
     pub name: String,
-    pub routing_name: Option<String>,
-    pub routing: Option<Routing>,
-}
-
-pub struct Routing {
-    pub assignment: String,
-    pub selected: String,
-    pub revision: i64,
-    pub choices: Vec<(String, String)>,
-}
-
-impl Routing {
-    fn from_row(row: &toml::Value) -> Option<Self> {
-        let field = |key| row.get(key)?.as_str().map(str::to_owned);
-        let choices = row
-            .get("routing_choices")?
-            .as_table()?
-            .iter()
-            .map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
-            .collect::<Option<_>>()?;
-        Some(Self {
-            assignment: field("routing_assignment")?,
-            selected: field("routing_selected")?,
-            revision: row.get("routing_revision")?.as_integer()?,
-            choices,
-        })
-    }
+    pub selected_connection: Option<String>,
 }
 
 pub async fn list() -> Result<Vec<Item>, &'static str> {
@@ -76,8 +50,7 @@ pub async fn list() -> Result<Vec<Item>, &'static str> {
             Ok(Item {
                 id: field("id")?,
                 name: field("name")?,
-                routing_name: field("routing_name").ok(),
-                routing: Routing::from_row(row),
+                selected_connection: field("routing_selected").ok(),
             })
         })
         .collect()

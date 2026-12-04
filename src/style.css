@@ -50,38 +50,6 @@
     background-color: #b43c3c;
 }
 
-.tt-window button.tt-primary {
-    color: #ffffff;
-    background-color: #141414;
-    background-image: none;
-    border: 1px solid #141414;
-    border-radius: 6px;
-    box-shadow: none;
-    text-shadow: none;
-    min-height: 42px;
-    padding: 0 12px;
-    font-weight: 500;
-}
-
-.tt-window button.tt-primary:hover {
-    background-color: #303030;
-}
-
-.tt-window button.tt-primary:active {
-    background-color: #000000;
-}
-
-.tt-window button.tt-primary:disabled {
-    background-color: #e5e5e5;
-    border-color: #e5e5e5;
-    color: #666666;
-}
-
-.tt-window button.tt-primary:focus-visible {
-    outline: 2px solid #777777;
-    outline-offset: 2px;
-}
-
 .tt-window .tt-feedback {
     font-size: 12px;
     color: #a32f2f;

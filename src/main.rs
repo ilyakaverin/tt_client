@@ -15,38 +15,207 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, Button, Label};
-use state::{Controls, Operation, ServiceState};
+use state::{Operation, ServiceState};
 
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
 
-fn render(controls: Controls, status: &Label, button: &Button, routes: &gtk::Box) {
-    let (label, tone) = match controls.pending {
-        _ if controls.routing_pending => ("Applying routing profile…", "tt-pending"),
-        Some(Operation::Start) => ("Starting service…", "tt-pending"),
-        Some(Operation::Stop) => ("Stopping service…", "tt-pending"),
-        None => {
-            let tone = match controls.service {
+struct ConnectionView {
+    service: Cell<ServiceState>,
+    pending: Cell<Option<&'static str>>,
+    refresh_generation: Cell<u64>,
+    name: Label,
+    status: Label,
+    profiles: gtk::Box,
+    settings: Button,
+    feedback: Label,
+}
+
+impl ConnectionView {
+    fn render(&self) {
+        let service = self.service.get();
+        let pending = self.pending.get();
+        let tone = if pending.is_some() {
+            "tt-pending"
+        } else {
+            match service {
                 ServiceState::Starting
                 | ServiceState::Stopping
                 | ServiceState::Busy
                 | ServiceState::RunningUnverified => "tt-pending",
                 ServiceState::Failed | ServiceState::Unavailable => "tt-error",
                 _ => "tt-neutral",
-            };
-            (controls.service.label(), tone)
+            }
+        };
+        self.status
+            .set_label(pending.unwrap_or_else(|| service.label()));
+        if let Some(row) = self.status.parent() {
+            row.set_css_classes(&["tt-status", tone]);
         }
-    };
-    status.set_label(label);
-    if let Some(row) = status.parent() {
-        row.set_css_classes(&["tt-status", tone]);
+        self.profiles
+            .set_sensitive(pending.is_none() && service.action().is_some());
+        self.settings.set_sensitive(
+            pending.is_none() && std::path::Path::new(config_import::HELPER).is_file(),
+        );
+        let mut row = self.profiles.first_child();
+        while let Some(widget) = row {
+            if widget.has_css_class("tt-current-profile") {
+                if service == ServiceState::RunningUnverified {
+                    widget.add_css_class("suggested-action");
+                    widget.set_tooltip_text(Some("Disconnect this profile"));
+                } else {
+                    widget.remove_css_class("suggested-action");
+                    widget.set_tooltip_text(Some("Connect to this profile"));
+                }
+            }
+            row = widget.next_sibling();
+        }
     }
-    button.set_label(controls.button_label());
-    button.set_sensitive(controls.action().is_some());
-    routes.set_sensitive(controls.can_change_routing());
-    routes.set_tooltip_text(
-        (controls.service == ServiceState::RunningUnverified)
-            .then_some("Disconnect the VPN to change routing."),
-    );
+
+    async fn refresh(self: &Rc<Self>) {
+        let revision = self.refresh_generation.get() + 1;
+        self.refresh_generation.set(revision);
+        let result = profile_inventory::list().await;
+        if revision != self.refresh_generation.get() {
+            return;
+        }
+        while let Some(child) = self.profiles.first_child() {
+            self.profiles.remove(&child);
+        }
+        match result {
+            Ok(mut items) => {
+                let name = items
+                    .iter()
+                    .find(|item| item.id == "current")
+                    .map_or("No profile selected", |item| item.name.as_str());
+                self.name.set_label(name);
+                items.sort_by(|first, second| {
+                    (first.id != "current", &first.name)
+                        .cmp(&(second.id != "current", &second.name))
+                });
+                for item in items {
+                    let row = Button::with_label(&item.name);
+                    if let Some(label) = row.child().and_downcast::<Label>() {
+                        label.set_xalign(0.0);
+                        label.set_wrap(true);
+                    }
+                    if item.id == "current" {
+                        row.add_css_class("tt-current-profile");
+                    } else {
+                        row.set_tooltip_text(Some("Connect to this profile"));
+                    }
+                    let view = Rc::downgrade(self);
+                    row.connect_clicked(move |_| {
+                        if let Some(view) = view.upgrade() {
+                            view.activate(&item);
+                        }
+                    });
+                    self.profiles.append(&row);
+                }
+            }
+            Err(error) => {
+                self.name.set_label("Profiles unavailable");
+                if !self.feedback.is_visible() {
+                    self.feedback.set_label(error);
+                    self.feedback.set_visible(true);
+                }
+            }
+        }
+        self.render();
+    }
+
+    fn activate(self: &Rc<Self>, item: &profile_inventory::Item) {
+        let Some(requested) = self.service.get().action() else {
+            return;
+        };
+        if self.pending.get().is_some() {
+            return;
+        }
+        let current = item.id == "current";
+        self.pending.set(Some(
+            if current && self.service.get() == ServiceState::RunningUnverified {
+                "Stopping service…"
+            } else if current {
+                "Starting service…"
+            } else {
+                "Switching VPN profile…"
+            },
+        ));
+        self.feedback.set_visible(false);
+        self.render();
+        let id = item.id.clone();
+        let selected = item.selected_connection.clone();
+        let view = self.clone();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = change_connection(&id, selected.as_deref(), requested).await;
+            view.service.set(
+                systemd::current_state()
+                    .await
+                    .unwrap_or(ServiceState::Unavailable),
+            );
+            if let Err(error) = result {
+                view.feedback.set_label(&error);
+                view.feedback.set_visible(true);
+            }
+            view.refresh().await;
+            view.pending.set(None);
+            view.render();
+        });
+    }
+}
+
+async fn change_connection(
+    id: &str,
+    expected_current: Option<&str>,
+    requested: Operation,
+) -> Result<(), String> {
+    let service = systemd::current_state()
+        .await
+        .map_err(|error| format!("Cannot check the VPN service: {error}"))?;
+    let operation = service
+        .action()
+        .ok_or("VPN service is busy or unavailable.")?;
+    if id == "current" {
+        if operation != requested {
+            return Err("The VPN service state changed. Choose a profile again.".into());
+        }
+        if let Some(expected) = expected_current {
+            verify_selected(expected).await?;
+        }
+        return systemd::request(operation)
+            .await
+            .map_err(|error| format!("VPN request failed: {error}"));
+    }
+    if !profile_inventory::list()
+        .await?
+        .iter()
+        .any(|item| item.id == id)
+    {
+        return Err("The VPN profile is no longer available.".into());
+    }
+    if operation == Operation::Stop {
+        systemd::request(Operation::Stop)
+            .await
+            .map_err(|error| format!("Could not stop the current VPN: {error}"))?;
+    }
+    config_import::select(id)
+        .await
+        .map_err(|error| format!("Could not select the VPN profile: {error}"))?;
+    verify_selected(id).await?;
+    systemd::request(Operation::Start)
+        .await
+        .map_err(|error| format!("Profile selected. Could not start the VPN: {error}"))
+}
+
+async fn verify_selected(expected: &str) -> Result<(), &'static str> {
+    let profiles = profile_inventory::list().await?;
+    if profiles
+        .iter()
+        .any(|item| item.id == "current" && item.selected_connection.as_deref() == Some(expected))
+    {
+        Ok(())
+    } else {
+        Err("The selected VPN profile changed. Choose a profile again.")
+    }
 }
 
 fn main() -> gtk::glib::ExitCode {
@@ -104,16 +273,8 @@ fn build_ui(app: &Application) {
     feedback.set_visible(false);
     feedback.add_css_class("tt-feedback");
 
-    let button = Button::with_label("Connect");
-    button.add_css_class("tt-primary");
-    button.set_size_request(-1, 44);
-    let controls = Rc::new(Cell::new(Controls::default()));
-    let routes = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    render(controls.get(), &status, &button, &routes);
-
-    let center = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    let center = gtk::Box::new(gtk::Orientation::Vertical, 12);
     center.set_vexpand(true);
-    center.set_valign(gtk::Align::Center);
     let profile_name = Label::new(Some("Checking profile…"));
     profile_name.set_wrap(true);
     profile_name.set_xalign(0.0);
@@ -121,24 +282,20 @@ fn build_ui(app: &Application) {
 
     let profile_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
     profile_card.add_css_class("tt-profile-card");
-    profile_card.set_hexpand(true);
     profile_card.append(&profile_name);
-    let routing_name = Label::new(None);
-    routing_name.set_xalign(0.0);
-    routing_name.set_wrap(true);
-    routing_name.set_visible(false);
-    profile_card.append(&routing_name);
-    let route_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .max_content_height(132)
-        .visible(false)
-        .child(&routes)
-        .build();
-    profile_card.append(&route_scroll);
     profile_card.append(&status_row);
     center.append(&profile_card);
-    center.append(&button);
+
+    let profiles_label = Label::new(Some("VPN profiles"));
+    profiles_label.set_xalign(0.0);
+    center.append(&profiles_label);
+    let profiles = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&profiles)
+        .build();
+    center.append(&scroll);
     center.append(&feedback);
 
     let settings = Button::from_icon_name("emblem-system-symbolic");
@@ -154,6 +311,7 @@ fn build_ui(app: &Application) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_margin_start(24);
     content.set_margin_end(24);
+    content.set_margin_top(16);
     content.set_margin_bottom(16);
     content.append(&center);
     content.append(&footer);
@@ -173,213 +331,42 @@ fn build_ui(app: &Application) {
     window.add_css_class("tt-window");
     window.set_titlebar(Some(&header));
 
-    let refresh = gtk::gio::SimpleAction::new("refresh-profiles", None);
-    window.add_action(&refresh);
-    let weak_refresh = refresh.downgrade();
-    let weak_routes = routes.downgrade();
-    let weak_route_scroll = route_scroll.downgrade();
-    let routing_feedback = feedback.downgrade();
-    let weak_window = window.downgrade();
-    let weak_profile_name = profile_name.downgrade();
-    let weak_routing_name = routing_name.downgrade();
-    let inventory_revision = Rc::new(std::cell::Cell::new(0u64));
-    let profile_controls = controls.clone();
-    let profile_status = status.downgrade();
-    let profile_button = button.downgrade();
-    let changed: Rc<dyn Fn()> = Rc::new(move || {
-        let weak_label = weak_profile_name.clone();
-        let weak_routing = weak_routing_name.clone();
-        let inventory_revision = inventory_revision.clone();
-        let revision = inventory_revision.get() + 1;
-        inventory_revision.set(revision);
-        let controls = profile_controls.clone();
-        let status = profile_status.clone();
-        let button = profile_button.clone();
-        let routes = weak_routes.clone();
-        let route_scroll = weak_route_scroll.clone();
-        let refresh = weak_refresh.clone();
-        let feedback = routing_feedback.clone();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            let result = profile_inventory::list().await;
-            if revision != inventory_revision.get() {
-                return;
-            }
-            let selected = result
-                .as_ref()
-                .ok()
-                .and_then(|items| items.iter().find(|item| item.id == "current"));
-            if let Some(label) = weak_routing.upgrade() {
-                if let Some(item) = selected {
-                    let name = item.routing_name.as_deref().unwrap_or("Unavailable");
-                    label.set_label(&format!("Routing profile · {name}"));
-                }
-                label.set_visible(selected.is_some());
-            }
-            let mut current = controls.get();
-            current.has_profile = result.as_ref().ok().map(|_| selected.is_some());
-            controls.set(current);
-            if let Some(label) = weak_label.upgrade() {
-                let name = if result.is_ok() {
-                    selected.map_or("No profile selected", |item| item.name.as_str())
-                } else {
-                    "Profile unavailable"
-                };
-                label.set_label(name);
-            }
-            if let (Some(status), Some(button), Some(routes), Some(scroll)) = (
-                status.upgrade(),
-                button.upgrade(),
-                routes.upgrade(),
-                route_scroll.upgrade(),
-            ) {
-                while let Some(child) = routes.first_child() {
-                    routes.remove(&child);
-                }
-                if let Some(routing) = selected.and_then(|item| item.routing.as_ref()) {
-                    let selected = routing.selected.clone();
-                    let revision = routing.revision;
-                    let controls = controls.clone();
-                    let refresh = refresh.clone();
-                    let status = status.downgrade();
-                    let button = button.downgrade();
-                    let weak_routes = routes.downgrade();
-                    let activate = Rc::new(move |assignment: String| {
-                        let mut current = controls.get();
-                        if !current.can_change_routing() {
-                            return;
-                        }
-                        current.routing_pending = true;
-                        controls.set(current);
-                        if let (Some(status), Some(button), Some(routes)) =
-                            (status.upgrade(), button.upgrade(), weak_routes.upgrade())
-                        {
-                            render(current, &status, &button, &routes);
-                        }
-                        if let Some(feedback) = feedback.upgrade() {
-                            feedback.set_visible(false);
-                        }
-                        let (selected, controls, refresh, feedback) = (
-                            selected.clone(),
-                            controls.clone(),
-                            refresh.clone(),
-                            feedback.clone(),
-                        );
-                        gtk::glib::MainContext::default().spawn_local(async move {
-                            let result = config_import::assign_current_routing(
-                                &assignment,
-                                &selected,
-                                revision,
-                            )
-                            .await;
-                            let mut current = controls.get();
-                            current.routing_pending = false;
-                            controls.set(current);
-                            if let (Err(error), Some(feedback)) = (result, feedback.upgrade()) {
-                                feedback.set_label(error);
-                                feedback.set_visible(true);
-                            }
-                            if let Some(refresh) = refresh.upgrade() {
-                                refresh.activate(None);
-                            }
-                        });
-                    });
-                    for (id, name) in &routing.choices {
-                        let active = id == &routing.assignment;
-                        let row = gtk::ToggleButton::with_label(name);
-                        row.set_active(active);
-                        if let Some(text) = row.child().and_downcast::<Label>() {
-                            text.set_wrap(true);
-                        }
-                        let assignment = if active { "default".into() } else { id.clone() };
-                        let activate = activate.clone();
-                        row.connect_toggled(move |row| {
-                            if row.is_active() != active {
-                                row.set_active(active);
-                                activate(assignment.clone());
-                            }
-                        });
-                        routes.append(&row);
-                    }
-                }
-                scroll.set_visible(routes.first_child().is_some());
-                render(current, &status, &button, &routes);
-            }
-        });
+    let view = Rc::new(ConnectionView {
+        service: Cell::new(ServiceState::Unknown),
+        pending: Cell::new(None),
+        refresh_generation: Cell::new(0),
+        name: profile_name,
+        status,
+        profiles,
+        settings: settings.clone(),
+        feedback,
     });
-    let refresh_profiles = changed.clone();
-    refresh.connect_activate(move |_, _| refresh_profiles());
+    view.render();
+    let changed: Rc<dyn Fn()> = {
+        let view = Rc::downgrade(&view);
+        Rc::new(move || {
+            if let Some(view) = view.upgrade() {
+                gtk::glib::MainContext::default().spawn_local(async move {
+                    view.refresh().await;
+                });
+            }
+        })
+    };
     changed();
+    let weak_window = window.downgrade();
     settings.connect_clicked(move |_| {
         if let Some(window) = weak_window.upgrade() {
             profile_manager::open(&window, changed.clone());
         }
     });
 
-    {
-        let controls = controls.clone();
-        let weak_status = status.downgrade();
-        let weak_feedback = feedback.downgrade();
-        let weak_routes = routes.downgrade();
-        button.connect_clicked(move |button| {
-            let mut current = controls.get();
-            let Some(operation) = current.action() else {
-                return;
-            };
-            let (Some(status), Some(feedback), Some(routes)) = (
-                weak_status.upgrade(),
-                weak_feedback.upgrade(),
-                weak_routes.upgrade(),
-            ) else {
-                return;
-            };
-            current.pending = Some(operation);
-            controls.set(current);
-            render(current, &status, button, &routes);
-            feedback.set_visible(false);
-
-            let controls = controls.clone();
-            let weak_status = weak_status.clone();
-            let weak_feedback = weak_feedback.clone();
-            let weak_button = button.downgrade();
-            let weak_routes = weak_routes.clone();
-            gtk::glib::MainContext::default().spawn_local(async move {
-                let result = systemd::request(operation).await;
-                let observed = systemd::current_state().await;
-                let mut current = controls.get();
-                current.service = observed.unwrap_or(ServiceState::Unavailable);
-                current.pending = None;
-                controls.set(current);
-
-                if let (Some(status), Some(button), Some(feedback), Some(routes)) = (
-                    weak_status.upgrade(),
-                    weak_button.upgrade(),
-                    weak_feedback.upgrade(),
-                    weak_routes.upgrade(),
-                ) {
-                    render(current, &status, &button, &routes);
-                    if let Err(error) = result {
-                        feedback.set_label(&format!("Service request failed: {error}"));
-                        feedback.set_visible(true);
-                    }
-                }
-            });
-        });
-    }
-
-    let weak_status = status.downgrade();
-    let weak_button = button.downgrade();
-    let weak_routes = routes.downgrade();
+    let monitor_view = Rc::downgrade(&view);
     let monitor = gtk::glib::MainContext::default().spawn_local(async move {
         systemd::monitor(move |result| {
-            let mut current = controls.get();
-            current.service = result.unwrap_or(ServiceState::Unavailable);
-            controls.set(current);
-            if let (Some(status), Some(button), Some(routes)) = (
-                weak_status.upgrade(),
-                weak_button.upgrade(),
-                weak_routes.upgrade(),
-            ) {
-                render(current, &status, &button, &routes);
+            if let Some(view) = monitor_view.upgrade() {
+                view.service
+                    .set(result.unwrap_or(ServiceState::Unavailable));
+                view.render();
             }
         })
         .await;
@@ -399,6 +386,9 @@ fn build_ui(app: &Application) {
 
     let tasks = Cell::new(Some((core_query, monitor)));
     window.connect_close_request(move |_| {
+        if view.pending.get().is_some() {
+            return gtk::glib::Propagation::Stop;
+        }
         if let Some((core_query, monitor)) = tasks.take() {
             core_query.abort();
             monitor.abort();

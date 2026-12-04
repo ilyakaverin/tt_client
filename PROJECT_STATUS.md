@@ -28,6 +28,18 @@ Start P3 after functional acceptance.
 
 ## Current versions and build status
 
+- GUI 0.2.14 shows the selected VPN and service state above a clickable
+  list of VPN profiles. Clicking another profile runs stop, guarded
+  selection and start in sequence. Clicking the running profile stops
+  the service. Routing ruleset management is in VPN profiles settings.
+  The maintainer reported that the preceding desktop checks went well;
+  the new switching flow still needs live desktop acceptance.
+  Local formatting, locked check, strict Clippy, 50 tests, release build
+  and RPM checks passed. An isolated GTK fixture with stubbed systemd
+  and profile helper verified start, switch order and stop.
+  A failed step stops the sequence. A failed start after selection leaves
+  the requested profile selected for retry. An external systemd start or
+  configuration change can still race with GUI operations.
 - GUI 0.2.13 restores Add profile after the routing catalog request.
   [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47421434128)
   passed and published the [GUI RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47421434128/artifacts/15889865555).
