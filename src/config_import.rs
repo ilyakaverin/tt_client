@@ -47,6 +47,11 @@ pub async fn select(id: &str) -> Result<(), &'static str> {
     change("select", id).await
 }
 
+pub async fn rename(id: &str, name: &str) -> Result<(), &'static str> {
+    let input = format!("{id}\n{name}");
+    change("rename", &input).await
+}
+
 async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
     let args = [
         OsStr::new("/usr/bin/pkexec"),

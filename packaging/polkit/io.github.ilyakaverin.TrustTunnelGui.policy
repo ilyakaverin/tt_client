@@ -35,6 +35,17 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">select</annotate>
   </action>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.rename-profile">
+    <description>Rename a TrustTunnel VPN profile</description>
+    <message>Administrator authentication is required to rename VPN profiles</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rename</annotate>
+  </action>
   <action id="io.github.ilyakaverin.TrustTunnelGui.list-profiles">
     <description>List TrustTunnel VPN profile names</description>
     <message>Administrator authentication is required to list VPN profiles</message>

@@ -80,6 +80,57 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             });
                         });
                     }
+                    let rename = Button::with_label("Rename");
+                    row.append(&rename);
+                    let rename_id = item.id.clone();
+                    let weak_window = window.downgrade();
+                    let weak_list = list.downgrade();
+                    let weak_feedback = feedback.downgrade();
+                    let on_renamed = changed.clone();
+                    rename.connect_clicked(move |_| {
+                        let (Some(window), Some(list), Some(feedback)) = (
+                            weak_window.upgrade(),
+                            weak_list.upgrade(),
+                            weak_feedback.upgrade(),
+                        ) else {
+                            return;
+                        };
+                        let id = rename_id.clone();
+                        let changed = on_renamed.clone();
+                        let editor = gtk::Dialog::builder()
+                            .title("Rename VPN profile")
+                            .transient_for(&window)
+                            .modal(true)
+                            .destroy_with_parent(true)
+                            .build();
+                        editor.add_button("Cancel", gtk::ResponseType::Cancel);
+                        editor.add_button("Save", gtk::ResponseType::Accept);
+                        let name = gtk::Entry::new();
+                        name.set_placeholder_text(Some("New profile name"));
+                        name.set_max_length(120);
+                        name.set_margin_top(12);
+                        name.set_margin_bottom(12);
+                        name.set_margin_start(12);
+                        name.set_margin_end(12);
+                        editor.content_area().append(&name);
+                        list.set_sensitive(false);
+                        gtk::glib::MainContext::default().spawn_local(async move {
+                            let response = editor.run_future().await;
+                            let new_name = name.text();
+                            editor.close();
+                            if response == gtk::ResponseType::Accept {
+                                let result = crate::config_import::rename(&id, &new_name).await;
+                                feedback.set_label(match result {
+                                    Ok(()) => "Profile renamed.",
+                                    Err(message) => message,
+                                });
+                                changed();
+                                refresh(&list, &window, &feedback, changed);
+                            } else {
+                                list.set_sensitive(true);
+                            }
+                        });
+                    });
                     let remove = Button::with_label("Delete");
                     row.append(&remove);
                     list.append(&row);

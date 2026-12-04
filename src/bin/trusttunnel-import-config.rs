@@ -159,6 +159,74 @@ fn new_id() -> io::Result<String> {
     Ok(id.to_owned())
 }
 
+// Change only the display name; never send existing credentials to the GUI.
+fn renamed_config(bytes: &[u8], name: &str) -> io::Result<Vec<u8>> {
+    if bytes.len() > config_bytes::MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    let mut document = text
+        .parse::<toml::Table>()
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+    let endpoint = document
+        .get_mut("endpoint")
+        .and_then(toml::Value::as_table_mut)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    endpoint.insert("name".into(), toml::Value::String(name.into()));
+    let text = toml::to_string(&document).map_err(|_| io::ErrorKind::InvalidData)?;
+    if text.len() > config_bytes::MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(text.into_bytes())
+}
+
+fn rename_profile(
+    directory: &Path,
+    profiles: &Path,
+    id: &str,
+    name: &str,
+    owner: u32,
+) -> io::Result<()> {
+    let path = if id == "current" {
+        directory.join("client.toml")
+    } else if profile_store::valid_id(id) {
+        profiles.join(format!("{id}.toml"))
+    } else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    verify_selection_file(&path, owner)?;
+    let mut bytes = Vec::new();
+    File::open(&path)?
+        .take((config_bytes::MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    let updated = renamed_config(&bytes, name)?;
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let staged = parent.join(format!(".rename-{}", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&staged)?;
+    let result = (|| {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        if file.metadata()?.uid() != owner {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        file.write_all(&updated)?;
+        file.sync_all()?;
+        fs::rename(&staged, &path)?;
+        File::open(parent)?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    result
+}
+
 fn run() -> io::Result<u8> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     profile_store::verify_directory(Path::new("/etc"), false)?;
@@ -175,6 +243,16 @@ fn run() -> io::Result<u8> {
         .mode(0o600)
         .open(directory.join(".profiles.lock"))?;
     lock.lock()?;
+    if args.len() == 1 && args[0] == "rename" {
+        let mut input = String::new();
+        io::stdin().lock().take(1025).read_to_string(&mut input)?;
+        if input.len() > 1024 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let (id, name) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
+        rename_profile(directory, &profiles, id, name, 0)?;
+        return Ok(0);
+    }
     if args.len() == 1 && (args[0] == "delete" || args[0] == "select") {
         let mut id = String::new();
         io::stdin().lock().take(64).read_to_string(&mut id)?;
@@ -302,6 +380,27 @@ mod tests {
         assert_eq!(result.unwrap(), 6);
         let result = select_profile(&dir.0, &dir.0, "../client", || Ok(true), dir.owner());
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn rename_preserves_other_configuration_values() {
+        let original = config_bytes::EXAMPLE.replace(
+            "[listener.tun]",
+            "[listener.tun]\nexcluded_routes = ['10.0.0.0/8']",
+        );
+        let bytes = renamed_config(original.as_bytes(), "New name").unwrap();
+        let mut expected = original.parse::<toml::Table>().unwrap();
+        expected["endpoint"]
+            .as_table_mut()
+            .unwrap()
+            .insert("name".into(), toml::Value::String("New name".into()));
+        let actual = std::str::from_utf8(&bytes)
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(expected, actual);
+        assert!(renamed_config(original.as_bytes(), " ").is_err());
+        assert!(renamed_config(original.as_bytes(), "bad\0name").is_err());
     }
 
     #[test]
