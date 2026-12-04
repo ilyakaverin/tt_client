@@ -111,12 +111,6 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                                 changed();
                                 refresh(&list, &window, &feedback, changed);
                             });
-                                    changed();
-                                    refresh(&list, &window, &feedback, changed);
-                                } else {
-                                    list.set_sensitive(true);
-                                }
-                            });
                         });
                     }
                     let edit = Button::with_label("Edit");
