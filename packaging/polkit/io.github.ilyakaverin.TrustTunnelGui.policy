@@ -78,4 +78,26 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-list-profiles</annotate>
   </action>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.routing-read">
+    <description>Read the TrustTunnel routing profile catalog</description>
+    <message>Administrator authentication is required to access routing profiles</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">routing-read</annotate>
+  </action>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.routing-edit">
+    <description>Manage TrustTunnel routing profiles</description>
+    <message>Administrator authentication is required to access routing profiles</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">routing-edit</annotate>
+  </action>
 </policyconfig>

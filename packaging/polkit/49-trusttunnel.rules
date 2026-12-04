@@ -16,7 +16,9 @@ polkit.addRule(function(action, subject) {
          action.id === "io.github.ilyakaverin.TrustTunnelGui.read-profile" ||
          action.id === "io.github.ilyakaverin.TrustTunnelGui.edit-profile" ||
          action.id === "io.github.ilyakaverin.TrustTunnelGui.select-profile" ||
-         action.id === "io.github.ilyakaverin.TrustTunnelGui.delete-profile") &&
+         action.id === "io.github.ilyakaverin.TrustTunnelGui.delete-profile" ||
+         action.id === "io.github.ilyakaverin.TrustTunnelGui.routing-read" ||
+         action.id === "io.github.ilyakaverin.TrustTunnelGui.routing-edit") &&
         subject.local && subject.active &&
         subject.isInGroup("wheel")) {
         return polkit.Result.YES;

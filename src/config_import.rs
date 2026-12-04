@@ -5,9 +5,15 @@ use std::ffi::OsStr;
 use gtk::gio;
 use gtk::glib;
 
+const PENDING_ROUTING: &str = "Open Routing profiles to recover an interrupted change.";
+
 pub const HELPER: &str = "/usr/libexec/trusttunnel-import-config";
 
-pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
+pub async fn install(
+    bytes: Vec<u8>,
+    assignment: &str,
+    revision: i64,
+) -> Result<&'static str, &'static str> {
     let args = [
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
@@ -21,7 +27,9 @@ pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
             | gio::SubprocessFlags::STDERR_SILENCE,
     )
     .map_err(|_| "Cannot launch the profile installer.")?;
-    let input = glib::Bytes::from_owned(bytes);
+    let mut request = format!("routing {assignment} {revision}\n").into_bytes();
+    request.extend(bytes);
+    let input = glib::Bytes::from_owned(request);
     process
         .communicate_future(Some(&input))
         .await
@@ -33,6 +41,8 @@ pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
         match process.exit_status() {
             3 => return Ok("Profile saved. Your existing connection is unchanged."),
             4 => return Err("The installer rejected the profile."),
+            6 => return Err("Disconnect the VPN before saving the selected profile."),
+            8 => return Err("Routing profiles changed. Reopen this form and try again."),
             _ => {}
         }
     }
@@ -48,11 +58,37 @@ pub async fn select(id: &str) -> Result<(), &'static str> {
 }
 
 pub async fn read(id: &str) -> Result<toml::Table, &'static str> {
+    let text = read_text("read", id).await?;
+    text.parse::<toml::Table>()
+        .map_err(|_| "Invalid profile response.")
+}
+
+pub async fn routing_catalog() -> Result<trusttunnel_gui::routing::Catalog, &'static str> {
+    let text = match read_text("routing-read", "").await {
+        Err(PENDING_ROUTING) => {
+            edit_routing(&toml::Table::from_iter([(
+                "operation".into(),
+                "recover".into(),
+            )]))
+            .await?;
+            read_text("routing-read", "").await?
+        }
+        result => result?,
+    };
+    trusttunnel_gui::routing::Catalog::parse(&text).map_err(|_| "Invalid routing profile response.")
+}
+
+pub async fn edit_routing(request: &toml::Table) -> Result<(), &'static str> {
+    let input = toml::to_string(request).map_err(|_| "Cannot encode the routing profile.")?;
+    change("routing-edit", &input).await
+}
+
+async fn read_text(command: &str, id: &str) -> Result<String, &'static str> {
     let args = [
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
         OsStr::new(HELPER),
-        OsStr::new("read"),
+        OsStr::new(command),
     ];
     let process = gio::Subprocess::newv(
         &args,
@@ -67,12 +103,13 @@ pub async fn read(id: &str) -> Result<toml::Table, &'static str> {
         .await
         .map_err(|_| "Cannot read profile.")?;
     if !process.is_successful() {
+        if process.has_exited() && process.exit_status() == 9 {
+            return Err(PENDING_ROUTING);
+        }
         return Err("Profile read cancelled or failed.");
     }
     let output = output.ok_or("Empty profile response.")?;
-    let text = std::str::from_utf8(output.as_ref()).map_err(|_| "Invalid profile response.")?;
-    text.parse::<toml::Table>()
-        .map_err(|_| "Invalid profile response.")
+    String::from_utf8(output.as_ref().to_vec()).map_err(|_| "Invalid profile response.")
 }
 
 pub async fn edit(id: &str, patch: &str) -> Result<(), &'static str> {
@@ -106,6 +143,8 @@ async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
         match process.exit_status() {
             6 => return Err("Disconnect the VPN before changing the selected profile."),
             4 => return Err("The helper rejected the profile data."),
+            7 => return Err("Reassign the VPN profiles using this ruleset before deleting it."),
+            8 => return Err("Routing profiles changed. Reopen this form and try again."),
             _ => {}
         }
     }

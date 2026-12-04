@@ -25,6 +25,13 @@ fn run() -> io::Result<()> {
     profile_store::verify_directory(directory, true)?;
     let profiles = directory.join("profiles");
     profile_store::verify_directory(&profiles, true)?;
+    let lock = profile_store::open_profile_lock(directory)?;
+    lock.lock_shared()?;
+    match fs::symlink_metadata(directory.join(profile_store::ROUTING_PENDING)) {
+        Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     let mut rows = Vec::new();
     match profile_store::profile_name(&directory.join("client.toml")) {
         Ok(name) => rows.push(row("current", name)),
@@ -56,9 +63,9 @@ fn run() -> io::Result<()> {
 }
 
 fn main() -> ExitCode {
-    if run().is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => ExitCode::from(9),
+        Err(_) => ExitCode::FAILURE,
     }
 }

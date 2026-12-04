@@ -137,7 +137,16 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                         let weak_list = list.downgrade();
                         let weak_feedback = feedback.downgrade();
                         gtk::glib::MainContext::default().spawn_local(async move {
-                            let result = crate::config_import::read(&id).await;
+                            let result = async {
+                                let snapshot = crate::config_import::read(&id).await?;
+                                let catalog = crate::config_import::routing_catalog().await?;
+                                if snapshot.get("routing_revision").and_then(toml::Value::as_integer)
+                                    != Some(catalog.revision())
+                                {
+                                    return Err("Routing profiles changed. Open the profile again.");
+                                }
+                                Ok((snapshot, catalog))
+                            }.await;
                             let (Some(window), Some(list), Some(feedback)) = (
                                 weak_window.upgrade(),
                                 weak_list.upgrade(),
@@ -147,7 +156,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             };
                             list.set_sensitive(true);
                             match result {
-                                Ok(snapshot) => {
+                                Ok((snapshot, catalog)) => {
                                     let weak_window = window.downgrade();
                                     let weak_list = list.downgrade();
                                     let weak_feedback = feedback.downgrade();
@@ -162,7 +171,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                                         }
                                     });
                                     crate::profile_edit::open(
-                                        &window, id, &name, snapshot, on_changed,
+                                        &window, id, &name, snapshot, catalog, on_changed,
                                     );
                                 }
                                 Err(message) => feedback.set_label(message),
@@ -239,6 +248,8 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
     content.append(&feedback);
     let add = Button::with_label("Add profile");
     content.append(&add);
+    let routing = Button::with_label("Routing profiles…");
+    content.append(&routing);
     let window = Window::builder()
         .title("VPN profiles")
         .transient_for(parent)
@@ -252,7 +263,7 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
     let weak_list = list.downgrade();
     let weak_feedback = feedback.downgrade();
     let on_saved = changed.clone();
-    add.connect_clicked(move |_| {
+    add.connect_clicked(move |button| {
         let (Some(window), Some(list), Some(feedback)) = (
             weak_window.upgrade(),
             weak_list.upgrade(),
@@ -262,9 +273,55 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
         };
         let changed = on_saved.clone();
         let parent = window.clone();
-        crate::profile_dialog::open(&window, move || {
-            changed();
-            refresh(&list, &parent, &feedback, changed.clone());
+        let button = button.clone();
+        button.set_sensitive(false);
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = crate::config_import::routing_catalog().await;
+            button.set_sensitive(true);
+            match result {
+                Ok(catalog) => crate::profile_dialog::open(&window, catalog, move || {
+                    changed();
+                    refresh(&list, &parent, &feedback, changed.clone());
+                }),
+                Err(error) => feedback.set_label(error),
+            }
+        });
+    });
+    let weak_window = window.downgrade();
+    let weak_feedback = feedback.downgrade();
+    let weak_list = list.downgrade();
+    let on_routing_closed = changed.clone();
+    routing.connect_clicked(move |button| {
+        let (Some(window), Some(feedback)) = (weak_window.upgrade(), weak_feedback.upgrade())
+        else {
+            return;
+        };
+        let button = button.clone();
+        let weak_list = weak_list.clone();
+        let changed = on_routing_closed.clone();
+        button.set_sensitive(false);
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = crate::config_import::routing_catalog().await;
+            button.set_sensitive(true);
+            match result {
+                Ok(catalog) => {
+                    let dialog = crate::routing_dialog::open(&window, catalog);
+                    let weak_window = window.downgrade();
+                    let weak_feedback = feedback.downgrade();
+                    dialog.connect_close_request(move |_| {
+                        if let (Some(list), Some(window), Some(feedback)) = (
+                            weak_list.upgrade(),
+                            weak_window.upgrade(),
+                            weak_feedback.upgrade(),
+                        ) {
+                            feedback.set_label("");
+                            refresh(&list, &window, &feedback, changed.clone());
+                        }
+                        gtk::glib::Propagation::Proceed
+                    });
+                }
+                Err(error) => feedback.set_label(error),
+            }
         });
     });
     refresh(&list, &window, &feedback, changed);

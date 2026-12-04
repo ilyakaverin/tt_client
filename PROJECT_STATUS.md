@@ -6,11 +6,10 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## Current versions and build status
 
-- GUI source: 0.2.5, code commit
-  [378d668](https://github.com/ilyakaverin/tt_client/commit/378d668).
-  The new-profile form reads `WidgetExt::is_visible` explicitly for both
-  TLS authentication fields. Password masking remains independent of
-  serialization. Cargo.lock pins the resolved dependencies.
+- GUI source: 0.2.6. Adds named Routing profiles and assignments in
+  Add/Edit, backed by a root-protected catalog and recoverable writes.
+  Local format, all-target check, strict Clippy, tests, release build and
+  GTK smoke checks were run on the Debian development machine.
 - Latest green GUI: 0.2.5, [Fedora build #53](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909).
   Formatting, strict Clippy, tests, release build, and RPM checks passed.
   Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909/artifacts/15842409360)
@@ -54,8 +53,10 @@ The current profile is client.toml; inactive profiles are UUID-named
 TOML files under /etc/trusttunnel/profiles. Protected root-owned storage,
 one-shot helpers, explicit key/type patch whitelist. Selecting moves
 the old current profile into the saved set; it does not connect.
-The selected profile has the special ID current, not a stable UUID.
-Review this identity model before introducing shared routing assignments.
+The editor still uses the alias `current`. The routing catalog stores
+the selected connection's stable UUID and keeps it when Select moves
+the old configuration into the saved set. Existing profiles start as
+Custom. Their embedded rules are kept on upgrade and on selection.
 The service stop guard accepts systemctl Job= or Job=0 only with
 inactive/failed; rejects unknown or busy state. External systemctl calls
 are not serialized by the profile lock.
@@ -92,19 +93,38 @@ and rpm -q to diagnose without exposing config contents.
   existing values in Edit. Import tt:// is local static decode;
   subscription links are rejected. Explicit imported compatibility
   values are preserved; do not silently disable verification.
-- Edit routing rules is reached through VPN profiles > Edit >
-  Edit routing rules…. Currently per-connection rules only, not a
-  library of reusable named routing profiles. Creation uses Default.
-  General mode: VPN except exclusions. Selective mode: VPN only for
-  listed exclusions. TUN included/excluded CIDRs are a separate layer.
-  Default selection clears domain/IP exclusions, preserves TUN routes.
-  No geo-IP database or automatic Russia preset; a suffix is not proof
-  of geography. Existing split-route rules must not be silently reset.
+- Edit connection routing settings remains available via **VPN profiles >
+  Edit**. Named rulesets manage domain/IP exclusions and mode. Use Custom
+  to manage those fields per connection. Geo-IP data and a Russia preset
+  remain separate design work.
 - Live readiness remains unresolved: active systemd != connected VPN.
   Historical journal evidence is explicitly not current readiness.
   No raw log export, recurring external probe or privileged log reader.
 - No signed public package repository, final distribution licensing,
   multi-user delegation or automatic rollback yet.
+
+## Routing profiles in 0.2.6
+
+- Open **VPN profiles > Routing profiles…** to create, rename, edit or
+  delete a ruleset. Assign it from **Routing profile** in Add or Edit.
+  Reassign connections before deleting a referenced ruleset.
+- Default uses General with no domain/IP exclusions. With VPN as the
+  default route, the Direct list is applied. With Direct as the default
+  route, the Through VPN list is applied. Both lists are stored.
+  IP, CIDR, hostname, wildcard and port values use the CLI's documented
+  syntax. TUN CIDRs, DNS and kill-switch settings remain per connection.
+- The root helper stores the catalog at `/etc/trusttunnel/.routing.toml`
+  (0600), with fixed `routing-read` and `routing-edit` Polkit actions.
+  The helper projects the active rule list only when applying a selected
+  configuration. It requires a stopped service for changes to that
+  configuration. Assignment and ruleset edits check the catalog revision.
+- The existing profile lock serializes readers and writers. Pending
+  transactions keep bounded before/after images in a root-only directory
+  (0700, files 0600). Opening **Routing profiles…** can resume a pending
+  transaction with the authorized helper. Disconnect first if recovery
+  still needs to publish `client.toml`. A missing image or unexpectedly
+  changed file stops recovery and requires administrator inspection.
+  External systemd starts and administrator file edits are outside this lock.
 
 ## Verification gaps and known limitations
 
@@ -120,7 +140,7 @@ benchmark. No final design work until functionality is stable.
 
 Other known limitations: separate external systemd start race;
 TOML reserialization does not preserve comments; no automatic edit
-backup/transaction recovery across shared configs; validation is
+backup history after a completed edit; validation is
 structural and not full upstream validation (including PEM). Review helper
 input bounds and interrupted selection/mutation behavior before
 expanding authorization. Existing historical ADR status labels may

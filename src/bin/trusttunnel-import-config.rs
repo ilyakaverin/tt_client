@@ -9,16 +9,21 @@ mod profile_patch;
 #[allow(dead_code)]
 mod profile_store;
 
+#[path = "support/routing.rs"]
+mod routing;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::ExitCode;
 
+#[cfg(test)]
 fn publish(directory: &Path, bytes: &[u8], owner: u32) -> io::Result<()> {
     publish_named(directory, "client.toml", bytes, owner)
 }
 
+#[cfg(test)]
 fn publish_named(directory: &Path, name: &str, bytes: &[u8], owner: u32) -> io::Result<()> {
     config_bytes::validate(bytes)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
@@ -92,78 +97,6 @@ fn service_stopped() -> io::Result<bool> {
         return Err(io::ErrorKind::Other.into());
     }
     parse_stopped(text)
-}
-
-fn delete(directory: &Path, profiles: &Path, id: &str) -> io::Result<u8> {
-    let path = if id == "current" {
-        if !service_stopped()? {
-            return Ok(6);
-        }
-        directory.join("client.toml")
-    } else if profile_store::valid_id(id) {
-        profiles.join(format!("{id}.toml"))
-    } else {
-        return Err(io::ErrorKind::InvalidInput.into());
-    };
-    profile_store::verify_file(&path)?;
-    fs::remove_file(&path)?;
-    File::open(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
-    Ok(0)
-}
-
-// Preserve the previous configuration before publishing the new one.
-// All inputs are fixed-path, root-protected files. The caller holds the
-// profile mutation lock; external systemd callers remain independent.
-fn select_profile(
-    directory: &Path,
-    profiles: &Path,
-    id: &str,
-    stopped: impl Fn() -> io::Result<bool>,
-    owner: u32,
-) -> io::Result<u8> {
-    if !profile_store::valid_id(id) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    if !stopped()? {
-        return Ok(6);
-    }
-    let source = profiles.join(format!("{id}.toml"));
-    verify_selection_file(&source, owner)?;
-    let mut bytes = Vec::new();
-    File::open(&source)?
-        .take((config_bytes::MAX_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)?;
-    config_bytes::validate(&bytes)
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
-
-    let current = directory.join("client.toml");
-    match verify_selection_file(&current, owner) {
-        Ok(()) => {
-            let backup = profiles.join(format!("{}.toml", new_id()?));
-            fs::hard_link(&current, &backup)?;
-            // Make the previous profile durable before replacing it.
-            File::open(profiles)?.sync_all()?;
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    // Check again immediately before publishing. An external administrator
-    // can still start the unit independently; never claim a global lock.
-    if !stopped()? {
-        return Ok(6);
-    }
-    let staged = directory.join(format!(".select-{}", std::process::id()));
-    fs::hard_link(&source, &staged)?;
-    if let Err(error) = fs::rename(&staged, &current) {
-        let _ = fs::remove_file(&staged);
-        return Err(error);
-    }
-    File::open(directory)?.sync_all()?;
-    // If cleanup fails or the process is interrupted, duplicates may
-    // remain, but neither configuration is deliberately discarded.
-    fs::remove_file(&source)?;
-    File::open(profiles)?.sync_all()?;
-    Ok(0)
 }
 
 fn verify_selection_file(path: &Path, owner: u32) -> io::Result<()> {
@@ -272,14 +205,53 @@ fn run() -> io::Result<u8> {
     profile_store::verify_directory(&profiles, true)?;
 
     // Serialize profile mutations; this does not lock external systemd callers.
-    let lock = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(directory.join(".profiles.lock"))?;
+    let lock = profile_store::open_profile_lock(directory)?;
     lock.lock()?;
-    if args.len() == 1 && args[0] == "read" {
+    let store = routing::Store {
+        directory,
+        profiles: &profiles,
+        owner: 0,
+    };
+    let [operation] = args.as_slice() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let operation = operation.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    match operation {
+        "read" | "routing-read" if store.has_pending()? => return Ok(9),
+        "read" | "routing-read" => {}
+        "routing-edit" | "edit" | "rename" | "select" | "delete" | "save" => {
+            store.recover(service_stopped)?;
+        }
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    }
+    if operation == "routing-read" {
+        let (catalog, _) = store.catalog()?;
+        let text = catalog
+            .serialize()
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        io::stdout().lock().write_all(text.as_bytes())?;
+        return Ok(0);
+    }
+    if operation == "routing-edit" {
+        let mut input = String::new();
+        io::stdin()
+            .lock()
+            .take((profile_patch::MAX_PATCH_BYTES + 1) as u64)
+            .read_to_string(&mut input)?;
+        if input.len() > profile_patch::MAX_PATCH_BYTES {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let request = input
+            .parse::<toml::Table>()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        if request.len() == 1
+            && request.get("operation").and_then(toml::Value::as_str) == Some("recover")
+        {
+            return Ok(0);
+        }
+        return routing::change_ruleset(&store, request, service_stopped);
+    }
+    if operation == "read" {
         let mut id = String::new();
         io::stdin().lock().take(65).read_to_string(&mut id)?;
         let path = if id == "current" {
@@ -294,23 +266,66 @@ fn run() -> io::Result<u8> {
         File::open(path)?
             .take((config_bytes::MAX_BYTES + 1) as u64)
             .read_to_end(&mut bytes)?;
-        let snapshot = profile_patch::snapshot(&bytes)?;
+        let mut snapshot = profile_patch::snapshot(&bytes)?;
+        let (catalog, _) = store.catalog()?;
+        snapshot.insert("routing_revision".into(), catalog.revision().into());
+        if id == "current" {
+            snapshot.insert(
+                "routing_selected".into(),
+                catalog.selected().unwrap_or("").into(),
+            );
+        }
         let text = toml::to_string(&snapshot).map_err(|_| io::ErrorKind::InvalidData)?;
         io::stdout().lock().write_all(text.as_bytes())?;
         return Ok(0);
     }
-    if args.len() == 1 && args[0] == "edit" {
+    if operation == "edit" {
         let mut input = String::new();
         io::stdin()
             .lock()
             .take((profile_patch::MAX_PATCH_BYTES + 65) as u64)
             .read_to_string(&mut input)?;
         let (id, patch) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
+        if input.len() >= profile_patch::MAX_PATCH_BYTES + 65 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut fields = patch
+            .parse::<toml::Table>()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        if fields.contains_key("routing_assignment") {
+            return routing::edit_assignment(&store, id, fields, service_stopped);
+        }
+        let (catalog, _) = store.catalog()?;
+        if let Some(revision) = fields.remove("routing_revision") {
+            if revision.as_integer() != Some(catalog.revision()) {
+                return Ok(8);
+            }
+            if id == "current"
+                && fields
+                    .remove("routing_selected")
+                    .as_ref()
+                    .and_then(toml::Value::as_str)
+                    != Some(catalog.selected().unwrap_or(""))
+            {
+                return Ok(8);
+            }
+        }
+        let connection_id = if id == "current" {
+            catalog.selected()
+        } else {
+            Some(id)
+        };
+        if connection_id.is_some_and(|id| catalog.effective(id).is_some())
+            && (fields.contains_key("vpn_mode") || fields.contains_key("exclusions"))
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         if id == "current" && !service_stopped()? {
             return Ok(6);
         }
+        let patch = toml::to_string(&fields).map_err(|_| io::ErrorKind::InvalidInput)?;
         update_profile(directory, &profiles, id, 0, |bytes| {
-            let updated = profile_patch::apply(bytes, patch)?;
+            let updated = profile_patch::apply(bytes, &patch)?;
             if id == "current" && !service_stopped()? {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
@@ -318,42 +333,71 @@ fn run() -> io::Result<u8> {
         })?;
         return Ok(0);
     }
-    if args.len() == 1 && args[0] == "rename" {
+    if operation == "rename" {
         let mut input = String::new();
         io::stdin().lock().take(1025).read_to_string(&mut input)?;
         if input.len() > 1024 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let (id, name) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
+        if id == "current" && !service_stopped()? {
+            return Ok(6);
+        }
         rename_profile(directory, &profiles, id, name, 0)?;
         return Ok(0);
     }
-    if args.len() == 1 && (args[0] == "delete" || args[0] == "select") {
+    if matches!(operation, "delete" | "select") {
         let mut id = String::new();
         io::stdin().lock().take(64).read_to_string(&mut id)?;
-        if args[0] == "select" {
-            return select_profile(directory, &profiles, id.trim(), service_stopped, 0);
-        }
-        return delete(directory, &profiles, id.trim());
+        let (catalog, before_catalog) = store.catalog()?;
+        return if operation == "select" {
+            routing::select(&store, id.trim(), catalog, before_catalog, service_stopped)
+        } else {
+            routing::delete(&store, id.trim(), catalog, before_catalog, service_stopped)
+        };
     }
-    if args.len() != 1 || args[0] != "save" {
+    if operation != "save" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
-        .take((config_bytes::MAX_BYTES + 1) as u64)
+        .take((config_bytes::MAX_BYTES + 128) as u64)
         .read_to_end(&mut bytes)?;
-    let bytes = config_bytes::normalize_generated(&bytes)
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
-    match publish(directory, &bytes, 0) {
-        Ok(()) => return Ok(0),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
+    if bytes.len() >= config_bytes::MAX_BYTES + 128 {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-    let id = new_id()?;
-    publish_named(&profiles, &format!("{id}.toml"), &bytes, 0)?;
-    Ok(3)
+    let mut input = bytes.as_slice();
+    let selection = if let Some(frame) = bytes.strip_prefix(b"routing ") {
+        let newline = frame
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        if newline > 64 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let header =
+            std::str::from_utf8(&frame[..newline]).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let (target, revision) = header.split_once(' ').ok_or(io::ErrorKind::InvalidInput)?;
+        let revision = revision
+            .parse::<i64>()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        input = &frame[newline + 1..];
+        Some((target, revision))
+    } else {
+        None
+    };
+    let payload = config_bytes::normalize_generated(input)
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
+    let (catalog, before_catalog) = store.catalog()?;
+    routing::save(
+        &store,
+        payload,
+        catalog,
+        before_catalog,
+        selection,
+        service_stopped,
+    )
 }
 
 fn main() -> ExitCode {
@@ -374,10 +418,10 @@ mod tests {
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-    struct TestDirectory(PathBuf);
+    pub(super) struct TestDirectory(pub(super) PathBuf);
 
     impl TestDirectory {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let serial = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir()
                 .join(format!("tt-import-test-{}-{serial}", std::process::id()));
@@ -385,7 +429,7 @@ mod tests {
             Self(path)
         }
 
-        fn owner(&self) -> u32 {
+        pub(super) fn owner(&self) -> u32 {
             fs::metadata(&self.0).unwrap().uid()
         }
     }
@@ -457,7 +501,13 @@ mod tests {
             dir.owner(),
         )
         .unwrap();
-        let result = select_profile(&dir.0, &profiles, id, || Ok(true), dir.owner());
+        let store = routing::Store {
+            directory: &dir.0,
+            profiles: &profiles,
+            owner: dir.owner(),
+        };
+        let (catalog, previous) = store.catalog().unwrap();
+        let result = routing::select(&store, id, catalog, previous, || Ok(true));
         assert_eq!(result.unwrap(), 0);
         assert_eq!(
             fs::read(dir.0.join("client.toml")).unwrap(),
@@ -473,9 +523,15 @@ mod tests {
     fn selection_rejects_running_service_and_invalid_id() {
         let dir = TestDirectory::new();
         let id = "12345678-1234-1234-1234-123456789abc";
-        let result = select_profile(&dir.0, &dir.0, id, || Ok(false), dir.owner());
+        let store = routing::Store {
+            directory: &dir.0,
+            profiles: &dir.0,
+            owner: dir.owner(),
+        };
+        let (catalog, previous) = store.catalog().unwrap();
+        let result = routing::select(&store, id, catalog.clone(), previous.clone(), || Ok(false));
         assert_eq!(result.unwrap(), 6);
-        let result = select_profile(&dir.0, &dir.0, "../client", || Ok(true), dir.owner());
+        let result = routing::select(&store, "../client", catalog, previous, || Ok(true));
         assert!(result.is_err());
     }
 

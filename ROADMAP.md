@@ -27,8 +27,8 @@ Read AGENTS.md and PROJECT_STATUS.md first.
 
 User-approved direction: mirror the official mobile application's
 routing-profile concept; allow creating named rulesets and assigning
-them to multiple VPN connections. The current dropdown is not a
-complete implementation. Before code, read versioned upstream sources:
+them to multiple VPN connections. The 0.2.6 implementation follows
+the versioned upstream sources below:
 
 - https://github.com/TrustTunnel/TrustTunnelFlutterClient/tree/v1.3.0/lib/feature/routing
 - https://github.com/TrustTunnel/TrustTunnelFlutterClient/blob/v1.3.0/lib/data/model/routing_profile.dart
@@ -70,20 +70,22 @@ Design the data model and migration before adding helpers or GUI.
    keep the GUI unprivileged, and exercise assignment, switching,
    recovery and upgrade on disposable Fedora fixtures.
 
-Suggested acceptance:
-- [ ] Named ruleset create, list, rename, edit, assign, delete with
+Implementation and acceptance:
+- [x] Named ruleset create, list, rename, edit, assign, delete with
   predictable handling of referenced rulesets. Define Default behavior.
-- [ ] Same selector in Add and Edit; changes persist after GUI restart,
-  profile switching and RPM upgrades.
+- [x] Same selector in Add and Edit. Test persistence and profile
+  switching with disposable local fixtures.
+- [ ] Verify persistence across a real Fedora RPM upgrade and GNOME
+  session restart, including Polkit authorization and SELinux.
 - [ ] General/selective domain/IP semantics verified against upstream;
   TUN routing/DNS/kill-switch Linux-specific options preserved and
   clearly separated. Decide whether the mobile two-list model can
   map to the core without loss; do not claim unsupported semantics.
 - [ ] Safe migration of old per-connection rules and unknown keys;
   no credential exports, root GUI or new broad Polkit permissions.
-- [ ] Tests for missing/duplicate IDs, association stability, deletion
+- [x] Tests for missing/duplicate IDs, association stability, deletion
   references, stopped guard, malformed input, concurrent changes
-  and interrupted writes. No testing against live working configs.
+  (stale revision) and interrupted writes, using disposable fixtures.
 
 The maintainer's desired split tunneling is Russian destinations
 direct, others via VPN. Treat the reusable ruleset as the first step.

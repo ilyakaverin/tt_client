@@ -193,7 +193,14 @@ pub(crate) fn load_certificate(path: &std::path::Path) -> std::io::Result<String
     Ok(text)
 }
 
-pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed: Rc<dyn Fn()>) {
+pub fn open(
+    parent: &Window,
+    id: String,
+    name: &str,
+    snapshot: Table,
+    catalog: trusttunnel_gui::routing::Catalog,
+    on_changed: Rc<dyn Fn()>,
+) {
     let content = form();
     let profile_name = field(&content, "Server name", false);
     let addresses = field(&content, "Address", false);
@@ -209,17 +216,20 @@ pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed
             password.set_visibility(button.is_active());
         }
     });
-    let routing_profile = choice(
-        &content,
-        "Routing profile",
-        &["Current rules", "Default (VPN except TUN bypasses)"],
-    );
-    let routing_button = Button::with_label("Edit routing rules…");
+    let connection = if id == "current" {
+        catalog.selected()
+    } else {
+        Some(id.as_str())
+    };
+    let assignment = connection.map_or(&trusttunnel_gui::routing::Assignment::Custom, |id| {
+        catalog.assignment(id)
+    });
+    let managed_routing = !matches!(assignment, trusttunnel_gui::routing::Assignment::Custom);
+    let (routing_profile, routing_ids) =
+        crate::routing_dialog::selector(&content, &catalog, assignment, true);
+    let original_routing = routing_profile.selected();
+    let routing_button = Button::with_label("Edit connection routing settings…");
     content.append(&routing_button);
-    message(
-        &content,
-        "Default clears domain/IP exclusions and uses General mode. TUN routes remain unchanged.",
-    );
     message(&content, "DNS server addresses, one per line");
     let dns = gtk::TextView::new();
     dns.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -386,15 +396,26 @@ pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed
         let weak_dialog = dialog.downgrade();
         let id = id.clone();
         let on_changed = on_changed.clone();
+        let initial_revision = snapshot.get("routing_revision").cloned();
         routing_button.connect_clicked(move |_| {
             let Some(dialog) = weak_dialog.upgrade() else {
                 return;
             };
             let id = id.clone();
             let on_changed = on_changed.clone();
+            let initial_revision = initial_revision.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
-                match crate::config_import::read(&id).await {
-                    Ok(snapshot) => open_routing(&dialog, id, snapshot, on_changed),
+                let result = crate::config_import::read(&id).await.and_then(|snapshot| {
+                    if snapshot.get("routing_revision") == initial_revision.as_ref() {
+                        Ok(snapshot)
+                    } else {
+                        Err("Routing profiles changed. Reopen this form and try again.")
+                    }
+                });
+                match result {
+                    Ok(snapshot) => {
+                        open_routing(&dialog, id, snapshot, on_changed, managed_routing)
+                    }
                     Err(message) => gtk::AlertDialog::builder()
                         .message(message)
                         .modal(true)
@@ -474,9 +495,14 @@ pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed
             patch.insert("certificate".into(), Value::String(value.clone()));
         }
         patch.retain(|key, value| snapshot.get(key) != Some(value));
-        if routing_profile.selected() == 1 {
-            patch.insert("vpn_mode".into(), Value::String("general".into()));
-            patch.insert("exclusions".into(), Value::Array(Vec::new()));
+        if routing_profile.selected() != original_routing {
+            let Some(assignment) = routing_ids.get(routing_profile.selected() as usize) else {
+                return;
+            };
+            patch.insert("routing_assignment".into(), assignment.clone().into());
+        }
+        if !patch.is_empty() {
+            add_routing_version(&mut patch, &snapshot);
         }
         let (Some(dialog), Some(content)) = (weak_dialog.upgrade(), weak_content.upgrade()) else {
             return;
@@ -524,7 +550,21 @@ fn submit(
     });
 }
 
-fn open_routing(parent: &Window, id: String, snapshot: Table, on_changed: Rc<dyn Fn()>) {
+fn add_routing_version(patch: &mut Table, snapshot: &Table) {
+    for key in ["routing_revision", "routing_selected"] {
+        if let Some(value) = snapshot.get(key) {
+            patch.insert(key.into(), value.clone());
+        }
+    }
+}
+
+fn open_routing(
+    parent: &Window,
+    id: String,
+    snapshot: Table,
+    on_changed: Rc<dyn Fn()>,
+    managed: bool,
+) {
     let content = form();
     let mode = choice(
         &content,
@@ -540,6 +580,14 @@ fn open_routing(parent: &Window, id: String, snapshot: Table, on_changed: Rc<dyn
         "Enable Replace to edit a whole list. Empty clears it. Keep LAN exclusions unless intentionally changing them.",
     );
     let exclusions = ListField::new(&content, "Replace domain/IP exclusions");
+    if managed {
+        mode.set_sensitive(false);
+        exclusions.replace.set_sensitive(false);
+        message(
+            &content,
+            "The assigned routing profile controls VPN mode and destination rules.",
+        );
+    }
     let included = ListField::new(&content, "Replace included TUN routes (CIDR)");
     let excluded = ListField::new(&content, "Replace excluded TUN routes (CIDR)");
     let choices = ["Keep existing", "Enabled", "Disabled"];
@@ -565,8 +613,10 @@ fn open_routing(parent: &Window, id: String, snapshot: Table, on_changed: Rc<dyn
     let weak_content = content.downgrade();
     save.connect_clicked(move |_| {
         let mut patch = Table::new();
-        add_choice(&mut patch, "vpn_mode", &mode, &["general", "selective"]);
-        exclusions.add(&mut patch, "exclusions");
+        if !managed {
+            add_choice(&mut patch, "vpn_mode", &mode, &["general", "selective"]);
+            exclusions.add(&mut patch, "exclusions");
+        }
         included.add(&mut patch, "included_routes");
         excluded.add(&mut patch, "excluded_routes");
         add_bool(&mut patch, "killswitch_enabled", &kill);
@@ -580,6 +630,9 @@ fn open_routing(parent: &Window, id: String, snapshot: Table, on_changed: Rc<dyn
         {
             feedback.set_label("Included routes must not be empty.");
             return;
+        }
+        if !patch.is_empty() {
+            add_routing_version(&mut patch, &snapshot);
         }
         let (Some(dialog), Some(content)) = (weak_dialog.upgrade(), weak_content.upgrade()) else {
             return;

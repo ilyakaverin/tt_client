@@ -17,9 +17,9 @@ not a finished or fully tested distribution.
 
 The GUI uses systemd D-Bus for lifecycle controls, a separate verified
 official core RPM, protected TOML profiles and narrowly scoped Polkit
-helpers. Manual/static tt:// import, profile management, TLS/DNS fields
-and per-connection routing editor are implemented. Shared named routing
-profiles and reliable live tunnel readiness remain pending.
+helpers. Manual/static tt:// import, profile management, TLS/DNS fields,
+per-connection routing settings and shared named Routing profiles are
+implemented. Reliable live tunnel readiness remains pending.
 
 ## Development on Fedora
 

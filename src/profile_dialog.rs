@@ -87,7 +87,10 @@ struct Fields {
 }
 
 impl Fields {
-    fn new(form: &gtk::Box) -> Self {
+    fn new(
+        form: &gtk::Box,
+        catalog: &trusttunnel_gui::routing::Catalog,
+    ) -> (Self, gtk::DropDown, Vec<String>) {
         let name = entry(form, "Server name", false);
         let addresses = entry(form, "Address", false);
         let hostname = entry(form, "Domain name from server certificate", false);
@@ -101,9 +104,12 @@ impl Fields {
                 password.set_visibility(button.is_active());
             }
         });
-        let routing = gtk::Label::new(Some("Routing profile: Default"));
-        routing.set_xalign(0.0);
-        form.append(&routing);
+        let (routing, routing_ids) = crate::routing_dialog::selector(
+            form,
+            catalog,
+            &trusttunnel_gui::routing::Assignment::Default,
+            false,
+        );
         let dns_label = gtk::Label::new(Some("DNS server addresses, one per line"));
         dns_label.set_xalign(0.0);
         form.append(&dns_label);
@@ -192,7 +198,7 @@ impl Fields {
             anti_dpi,
         };
         fields.fill(&Profile::default());
-        fields
+        (fields, routing, routing_ids)
     }
 
     fn fill(&self, profile: &Profile) {
@@ -265,7 +271,11 @@ impl Fields {
     }
 }
 
-pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
+pub fn open(
+    parent: &impl IsA<Window>,
+    catalog: trusttunnel_gui::routing::Catalog,
+    on_saved: impl Fn() + 'static,
+) {
     let on_saved = std::rc::Rc::new(on_saved);
     let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
     form.set_margin_top(16);
@@ -281,13 +291,9 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
     let decode = Button::with_label("Load from link");
     form.append(&decode);
     form.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let fields = std::rc::Rc::new(Fields::new(&form));
-    let notice = gtk::Label::new(Some(
-        "New profiles use Default routing. Edit routing rules after saving. An existing connection is not replaced.",
-    ));
-    notice.set_wrap(true);
-    notice.set_xalign(0.0);
-    form.append(&notice);
+    let (fields, routing, routing_ids) = Fields::new(&form, &catalog);
+    let fields = std::rc::Rc::new(fields);
+    let revision = catalog.revision();
 
     let feedback = gtk::Label::new(None);
     feedback.set_wrap(true);
@@ -368,6 +374,9 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
     let weak_window = window.downgrade();
     let weak_form = form.downgrade();
     save.connect_clicked(move |_| {
+        let Some(assignment) = routing_ids.get(routing.selected() as usize).cloned() else {
+            return;
+        };
         let bytes = match fields.read().to_config() {
             Ok(bytes) => bytes,
             Err(message) => {
@@ -382,7 +391,7 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
         let feedback = feedback.clone();
         let on_saved = on_saved.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
-            let message = crate::config_import::install(bytes).await;
+            let message = crate::config_import::install(bytes, &assignment, revision).await;
             form.set_sensitive(true);
             match message {
                 Ok(message) => {

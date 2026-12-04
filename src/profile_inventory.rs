@@ -24,6 +24,9 @@ pub async fn list() -> Result<Vec<Item>, &'static str> {
         .await
         .map_err(|_| "Cannot read profile list.")?;
     if !process.is_successful() {
+        if process.has_exited() && process.exit_status() == 9 {
+            return Err("Open Routing profiles to recover an interrupted change.");
+        }
         return Err("Profile list unavailable.");
     }
     let table = output

@@ -1,10 +1,11 @@
 //! Fixed-path, root-protected profile storage metadata.
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 pub const DIRECTORY: &str = "/etc/trusttunnel";
+pub const ROUTING_PENDING: &str = ".routing-pending";
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 pub fn verify_directory(path: &Path, private: bool) -> io::Result<()> {
@@ -22,16 +23,31 @@ pub fn verify_directory(path: &Path, private: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub fn valid_id(id: &str) -> bool {
-    id.len() == 36
-        && id.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
+pub fn open_profile_lock(directory: &Path) -> io::Result<File> {
+    let path = directory.join(".profiles.lock");
+    match verify_file(&path) {
+        Ok(()) => OpenOptions::new().read(true).write(true).open(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(file) => Ok(file),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    verify_file(&path)?;
+                    OpenOptions::new().read(true).write(true).open(path)
+                }
+                Err(error) => Err(error),
             }
-        })
+        }
+        Err(error) => Err(error),
+    }
 }
+
+pub use trusttunnel_gui::routing::valid_id;
 
 pub fn verify_file(path: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
