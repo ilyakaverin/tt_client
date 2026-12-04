@@ -38,6 +38,72 @@ fn routes(value: &Value, allow_empty: bool) -> bool {
             .is_some_and(|items| items.iter().all(|item| item.as_str().is_some_and(cidr)))
 }
 
+// Only the fields shown in the editor, not a raw configuration export.
+// Existing passwords and authentication keys remain in root-owned storage.
+pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
+    crate::config_bytes::validate(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    let document = text
+        .parse::<Table>()
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+    let mut result = Table::new();
+    let endpoint = document
+        .get("endpoint")
+        .and_then(Value::as_table)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let mut copy = |source: &Table, keys: &[&str]| {
+        for &key in keys {
+            if let Some(value) = source.get(key) {
+                let safe = match key {
+                    "name" | "hostname" | "username" | "upstream_protocol" | "vpn_mode" => {
+                        value.as_str().is_some()
+                    }
+                    "killswitch_enabled"
+                    | "change_system_dns"
+                    | "exclusions_tcp_early_ack_enabled" => {
+                        value.as_bool().is_some()
+                    }
+                    _ => value
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(|item| item.as_str().is_some())),
+                };
+                if safe {
+                    result.insert(key.into(), value.clone());
+                }
+            }
+        }
+    };
+    copy(
+        endpoint,
+        &[
+            "name",
+            "hostname",
+            "username",
+            "addresses",
+            "upstream_protocol",
+            "dns_upstreams",
+        ],
+    );
+    copy(
+        &document,
+        &[
+            "vpn_mode",
+            "exclusions",
+            "killswitch_enabled",
+            "exclusions_tcp_early_ack_enabled",
+        ],
+    );
+    if let Some(tun) = document
+        .get("listener")
+        .and_then(Value::as_table)
+        .and_then(|listener| listener.get("tun"))
+        .and_then(Value::as_table)
+    {
+        copy(tun, &["included_routes", "excluded_routes", "change_system_dns"]);
+    }
+    Ok(result)
+}
+
 pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
     if patch.len() > MAX_PATCH_BYTES {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -55,6 +121,11 @@ pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
         .map_err(|_| io::ErrorKind::InvalidData)?;
     for (key, value) in patch {
         let valid = match key.as_str() {
+            "name" => value.as_str().is_some_and(|text| {
+                !text.trim().is_empty()
+                    && text.chars().count() <= 120
+                    && !text.chars().any(char::is_control)
+            }),
             "hostname" | "username" | "password" => value
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty() && !text.contains('\0')),
@@ -98,6 +169,26 @@ pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_returns_editable_values_without_password() {
+        let original = crate::config_bytes::EXAMPLE.replace(
+            "password = \"test\"",
+            "password = \"secret\"\nclient_random_auth_key = \"private\"",
+        );
+        let view = snapshot(original.as_bytes()).unwrap();
+        assert_eq!(view["hostname"].as_str(), Some("vpn.example.com"));
+        assert_eq!(view["username"].as_str(), Some("test"));
+        assert!(!view.contains_key("password"));
+        assert!(!view.contains_key("client_random_auth_key"));
+        let bytes = apply(original.as_bytes(), "name = 'Renamed'").unwrap();
+        let document = std::str::from_utf8(&bytes)
+            .unwrap()
+            .parse::<Table>()
+            .unwrap();
+        assert_eq!(document["endpoint"]["name"].as_str(), Some("Renamed"));
+        assert_eq!(document["endpoint"]["password"].as_str(), Some("secret"));
+    }
 
     #[test]
     fn preserves_unedited_values() {

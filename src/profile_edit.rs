@@ -1,4 +1,4 @@
-//! Update selected endpoint fields; blank fields keep their stored values.
+//! Prefill the authorized editor with current profile settings.
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -14,8 +14,9 @@ fn field(content: &gtk::Box, title: &str, secret: bool) -> Entry {
     if secret {
         entry.set_input_purpose(gtk::InputPurpose::Password);
     }
-    entry.set_placeholder_text(Some("Keep existing value"));
-    entry.set_max_length(2048);
+    if secret {
+        entry.set_placeholder_text(Some("Stored password — leave blank to keep"));
+    }
     content.append(&entry);
     entry
 }
@@ -56,6 +57,13 @@ impl ListField {
         Self { replace, input }
     }
 
+    fn fill(&self, snapshot: &Table, key: &str) {
+        if let Some(items) = snapshot.get(key).and_then(Value::as_array) {
+            let values: Vec<_> = items.iter().filter_map(Value::as_str).collect();
+            self.input.buffer().set_text(&values.join("\n"));
+        }
+    }
+
     fn add(&self, patch: &mut Table, key: &str) {
         if !self.replace.is_active() {
             return;
@@ -83,26 +91,43 @@ fn add_bool(patch: &mut Table, key: &str, choice: &gtk::DropDown) {
     }
 }
 
-pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
+fn fill_choice(field: &gtk::DropDown, snapshot: &Table, key: &str, options: &[&str]) {
+    if let Some(value) = snapshot.get(key).and_then(Value::as_str)
+        && let Some(index) = options.iter().position(|option| *option == value)
+    {
+        field.set_selected(index as u32 + 1);
+    }
+}
+
+fn fill_bool(field: &gtk::DropDown, snapshot: &Table, key: &str) {
+    if let Some(value) = snapshot.get(key).and_then(Value::as_bool) {
+        field.set_selected(if value { 1 } else { 2 });
+    }
+}
+
+pub fn open(
+    parent: &Window,
+    id: String,
+    name: &str,
+    snapshot: Table,
+    on_changed: Rc<dyn Fn()>,
+) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(16);
     content.set_margin_bottom(16);
     content.set_margin_start(16);
     content.set_margin_end(16);
     let notice = Label::new(Some(
-        "Leave fields blank to keep their current values. Disconnect before editing the selected profile.",
+        "Current saved settings. Disconnect before saving changes to the selected profile.",
     ));
     notice.set_wrap(true);
     notice.set_xalign(0.0);
     content.append(&notice);
-    let hostname = field(&content, "New server hostname", false);
-    let addresses = field(
-        &content,
-        "New addresses (host:port, comma separated)",
-        false,
-    );
-    let username = field(&content, "New username", false);
-    let password = field(&content, "New password", true);
+    let profile_name = field(&content, "Profile name", false);
+    let hostname = field(&content, "Server hostname", false);
+    let addresses = field(&content, "Addresses (host:port, comma separated)", false);
+    let username = field(&content, "Username", false);
+    let password = field(&content, "Password", true);
     let protocol_label = Label::new(Some("Protocol"));
     protocol_label.set_xalign(0.0);
     content.append(&protocol_label);
@@ -167,12 +192,62 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
         .child(&scroll)
         .build();
 
+    let stored_name = snapshot
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(name)
+        .to_owned();
+    profile_name.set_text(&stored_name);
+    hostname.set_text(
+        snapshot
+            .get("hostname")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    username.set_text(
+        snapshot
+            .get("username")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    if let Some(items) = snapshot.get("addresses").and_then(Value::as_array) {
+        let values: Vec<_> = items.iter().filter_map(Value::as_str).collect();
+        addresses.set_text(&values.join(", "));
+    }
+    fill_choice(
+        &protocol,
+        &snapshot,
+        "upstream_protocol",
+        &["http2", "http3", "auto"],
+    );
+    fill_choice(&mode, &snapshot, "vpn_mode", &["general", "selective"]);
+    exclusions.fill(&snapshot, "exclusions");
+    included.fill(&snapshot, "included_routes");
+    excluded.fill(&snapshot, "excluded_routes");
+    dns.fill(&snapshot, "dns_upstreams");
+    fill_bool(&kill, &snapshot, "killswitch_enabled");
+    fill_bool(&system_dns, &snapshot, "change_system_dns");
+    fill_bool(&early_ack, &snapshot, "exclusions_tcp_early_ack_enabled");
+
     let weak_window = window.downgrade();
     let weak_content = content.downgrade();
     save.connect_clicked(move |_| {
         let mut patch = Table::new();
+        let name = profile_name.text().trim().to_owned();
+        if name != stored_name {
+            if name.is_empty() || name.chars().count() > 120 {
+                feedback.set_label("Enter a profile name of 1–120 characters.");
+                return;
+            }
+            patch.insert("name".into(), Value::String(name));
+        }
+        if hostname.text().trim().is_empty() || username.text().is_empty() {
+            feedback.set_label("Hostname and username must not be empty.");
+            return;
+        }
         for (key, value) in [
-            ("hostname", hostname.text().trim().to_owned()),
+            ("hostname", hostname.text().to_string()),
             ("username", username.text().to_string()),
             ("password", password.text().to_string()),
         ] {
@@ -187,9 +262,11 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
             .filter(|part| !part.is_empty())
             .map(|part| Value::String(part.to_owned()))
             .collect();
-        if !addresses.is_empty() {
-            patch.insert("addresses".into(), Value::Array(addresses));
+        if addresses.is_empty() {
+            feedback.set_label("Enter at least one address.");
+            return;
         }
+        patch.insert("addresses".into(), Value::Array(addresses));
         if let Some(value) =
             ["http2", "http3", "auto"].get(protocol.selected().wrapping_sub(1) as usize)
         {
@@ -219,8 +296,9 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
             feedback.set_label("Included TUN routes must not be empty.");
             return;
         }
+        patch.retain(|key, value| snapshot.get(key) != Some(value));
         if patch.is_empty() {
-            feedback.set_label("Enter at least one change.");
+            feedback.set_label("No changes to save.");
             return;
         }
         let Ok(text) = toml::to_string(&patch) else {

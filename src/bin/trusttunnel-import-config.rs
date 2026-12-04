@@ -50,6 +50,29 @@ fn publish_named(directory: &Path, name: &str, bytes: &[u8], owner: u32) -> io::
     File::open(directory)?.sync_all()
 }
 
+fn parse_stopped(text: &str) -> io::Result<bool> {
+    let property = |key: &str| {
+        let mut values = text
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter_map(|(name, value)| (name == key).then_some(value));
+        let value = values.next().ok_or(io::ErrorKind::InvalidData)?;
+        if values.next().is_some() {
+            return Err(io::ErrorKind::InvalidData);
+        }
+        Ok(value)
+    };
+    let active = property("ActiveState")?;
+    let job = property("Job")?;
+    // systemctl prints an empty Job value for job ID 0 on recent systemd.
+    let idle = if job.is_empty() {
+        true
+    } else {
+        job.parse::<u32>().map_err(|_| io::ErrorKind::InvalidData)? == 0
+    };
+    Ok(matches!(active, "inactive" | "failed") && idle)
+}
+
 fn service_stopped() -> io::Result<bool> {
     let output = std::process::Command::new("/usr/bin/timeout")
         .args([
@@ -65,11 +88,10 @@ fn service_stopped() -> io::Result<bool> {
         .env("LC_ALL", "C")
         .output()?;
     let text = std::str::from_utf8(&output.stdout).map_err(|_| io::ErrorKind::InvalidData)?;
-    Ok(output.status.success()
-        && text
-            .lines()
-            .any(|line| matches!(line, "ActiveState=inactive" | "ActiveState=failed"))
-        && text.lines().any(|line| line == "Job=0"))
+    if !output.status.success() {
+        return Err(io::ErrorKind::Other.into());
+    }
+    parse_stopped(text)
 }
 
 fn delete(directory: &Path, profiles: &Path, id: &str) -> io::Result<u8> {
@@ -257,6 +279,26 @@ fn run() -> io::Result<u8> {
         .mode(0o600)
         .open(directory.join(".profiles.lock"))?;
     lock.lock()?;
+    if args.len() == 1 && args[0] == "read" {
+        let mut id = String::new();
+        io::stdin().lock().take(65).read_to_string(&mut id)?;
+        let path = if id == "current" {
+            directory.join("client.toml")
+        } else if profile_store::valid_id(&id) {
+            profiles.join(format!("{id}.toml"))
+        } else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        profile_store::verify_file(&path)?;
+        let mut bytes = Vec::new();
+        File::open(path)?
+            .take((config_bytes::MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        let snapshot = profile_patch::snapshot(&bytes)?;
+        let text = toml::to_string(&snapshot).map_err(|_| io::ErrorKind::InvalidData)?;
+        io::stdout().lock().write_all(text.as_bytes())?;
+        return Ok(0);
+    }
     if args.len() == 1 && args[0] == "edit" {
         let mut input = String::new();
         io::stdin()
@@ -352,6 +394,27 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn stopped_requires_idle_unit_and_known_job() {
+        for text in [
+            "ActiveState=inactive\nJob=\n",
+            "Job=0\nActiveState=inactive\n",
+            "ActiveState=failed\nJob=\n",
+        ] {
+            assert!(parse_stopped(text).unwrap());
+        }
+        for text in [
+            "ActiveState=active\nJob=\n",
+            "ActiveState=inactive\nJob=17\n",
+            "ActiveState=activating\nJob=0\n",
+        ] {
+            assert!(!parse_stopped(text).unwrap());
+        }
+        assert!(parse_stopped("ActiveState=inactive\n").is_err());
+        assert!(parse_stopped("ActiveState=inactive\nJob=unknown\n").is_err());
+        assert!(parse_stopped("ActiveState=inactive\nJob=\nJob=1\n").is_err());
     }
 
     #[test]

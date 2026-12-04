@@ -46,8 +46,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                 for item in items {
                     let current = item.id == "current";
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                    let original_name = item.name.clone();
-                    let edit_name = original_name.clone();
+                    let edit_name = item.name.clone();
                     let title = if current {
                         format!("{} (Selected)", item.name)
                     } else {
@@ -121,38 +120,6 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                     let weak_feedback = feedback.downgrade();
                     let on_edited = changed.clone();
                     edit.connect_clicked(move |_| {
-                        let Some(window) = weak_window.upgrade() else {
-                            return;
-                        };
-                        let weak_window = window.downgrade();
-                        let weak_list = weak_list.clone();
-                        let weak_feedback = weak_feedback.clone();
-                        let changed = on_edited.clone();
-                        let on_changed: Changed = Rc::new(move || {
-                            changed();
-                            if let (Some(window), Some(list), Some(feedback)) = (
-                                weak_window.upgrade(),
-                                weak_list.upgrade(),
-                                weak_feedback.upgrade(),
-                            ) {
-                                refresh(&list, &window, &feedback, changed.clone());
-                            }
-                        });
-                        crate::profile_edit::open(
-                            &window,
-                            edit_id.clone(),
-                            &edit_name,
-                            on_changed,
-                        );
-                    });
-                    let rename = Button::with_label("Rename");
-                    row.append(&rename);
-                    let rename_id = item.id.clone();
-                    let weak_window = window.downgrade();
-                    let weak_list = list.downgrade();
-                    let weak_feedback = feedback.downgrade();
-                    let on_renamed = changed.clone();
-                    rename.connect_clicked(move |_| {
                         let (Some(window), Some(list), Some(feedback)) = (
                             weak_window.upgrade(),
                             weak_list.upgrade(),
@@ -160,71 +127,45 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                         ) else {
                             return;
                         };
-                        let id = rename_id.clone();
-                        let changed = on_renamed.clone();
-                        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-                        content.set_margin_top(12);
-                        content.set_margin_bottom(12);
-                        content.set_margin_start(12);
-                        content.set_margin_end(12);
-                        let name = gtk::Entry::new();
-                        name.set_placeholder_text(Some("New profile name"));
-                        name.set_max_length(120);
-                        name.set_text(&original_name);
-                        content.append(&name);
-                        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                        buttons.set_halign(gtk::Align::End);
-                        let cancel = Button::with_label("Cancel");
-                        let save = Button::with_label("Save");
-                        buttons.append(&cancel);
-                        buttons.append(&save);
-                        content.append(&buttons);
-                        let editor = Window::builder()
-                            .title("Rename VPN profile")
-                            .transient_for(&window)
-                            .modal(true)
-                            .destroy_with_parent(true)
-                            .default_width(320)
-                            .child(&content)
-                            .build();
-                        let weak_editor = editor.downgrade();
-                        cancel.connect_clicked(move |_| {
-                            if let Some(editor) = weak_editor.upgrade() {
-                                editor.close();
-                            }
-                        });
-                        let weak_editor = editor.downgrade();
-                        let weak_name = name.downgrade();
-                        save.connect_clicked(move |save| {
-                            let (Some(editor), Some(name)) =
-                                (weak_editor.upgrade(), weak_name.upgrade())
-                            else {
+                        let id = edit_id.clone();
+                        let name = edit_name.clone();
+                        let changed = on_edited.clone();
+                        list.set_sensitive(false);
+                        let weak_window = window.downgrade();
+                        let weak_list = list.downgrade();
+                        let weak_feedback = feedback.downgrade();
+                        gtk::glib::MainContext::default().spawn_local(async move {
+                            let result = crate::config_import::read(&id).await;
+                            let (Some(window), Some(list), Some(feedback)) = (
+                                weak_window.upgrade(),
+                                weak_list.upgrade(),
+                                weak_feedback.upgrade(),
+                            ) else {
                                 return;
                             };
-                            let new_name = name.text().trim().to_owned();
-                            if new_name.is_empty() {
-                                name.grab_focus();
-                                return;
+                            list.set_sensitive(true);
+                            match result {
+                                Ok(snapshot) => {
+                                    let weak_window = window.downgrade();
+                                    let weak_list = list.downgrade();
+                                    let weak_feedback = feedback.downgrade();
+                                    let on_changed: Changed = Rc::new(move || {
+                                        changed();
+                                        if let (Some(window), Some(list), Some(feedback)) = (
+                                            weak_window.upgrade(),
+                                            weak_list.upgrade(),
+                                            weak_feedback.upgrade(),
+                                        ) {
+                                            refresh(&list, &window, &feedback, changed.clone());
+                                        }
+                                    });
+                                    crate::profile_edit::open(
+                                        &window, id, &name, snapshot, on_changed,
+                                    );
+                                }
+                                Err(message) => feedback.set_label(message),
                             }
-                            save.set_sensitive(false);
-                            editor.close();
-                            let id = id.clone();
-                            let changed = changed.clone();
-                            let window = window.clone();
-                            let list = list.clone();
-                            let feedback = feedback.clone();
-                            list.set_sensitive(false);
-                            gtk::glib::MainContext::default().spawn_local(async move {
-                                let result = crate::config_import::rename(&id, &new_name).await;
-                                feedback.set_label(match result {
-                                    Ok(()) => "Profile renamed.",
-                                    Err(message) => message,
-                                });
-                                changed();
-                                refresh(&list, &window, &feedback, changed);
-                            });
                         });
-                        editor.present();
                     });
                     let remove = Button::with_label("Delete");
                     row.append(&remove);
