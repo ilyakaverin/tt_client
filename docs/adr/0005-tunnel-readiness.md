@@ -57,3 +57,18 @@ deferred these tests on 2026-12-04. Do not delete the working configuration.
 First successful import on a clean Fedora VM and fresh resource measurements
 also remain pending. CI #28 passed 24 tests, not these desktop acceptance
 checks.
+
+## GUI evidence experiment (0.1.3)
+
+The Check connection button runs a one-shot, asynchronous read of systemd
+ActiveState/MainPID/InvocationID, then queries the latest recognized journal
+record for that invocation, boot and main PID. A fresh service snapshot
+must match before the result is displayed. Each subprocess has a five-second
+timeout. The result is explicitly historical and never changes the primary
+service state or control action. Raw journal messages and process errors
+are not displayed. No external network probe, journal permission changes,
+new Rust dependencies, polling or privileged process is introduced.
+The GUI adds a temporary diagnostic control, not a final visual design.
+Unit tests cover snapshot and event parsing; real journal permissions and
+matching on Fedora remain unverified. A matching log event is not proof of
+live tunnel readiness. The final structured state source remains open.

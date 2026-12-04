@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.1.2
+Version:        0.1.3
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 # Distribution licensing must be decided before public release.
@@ -16,6 +16,9 @@ Requires:       rpm
 Requires:       polkit
 Requires:       /usr/bin/pkexec
 Requires:       systemd
+Requires:       /usr/bin/timeout
+Requires:       /usr/bin/journalctl
+Requires:       /usr/bin/systemctl
 Requires:       trusttunnel-core >= 1.3.0
 %{?systemd_requires}
 

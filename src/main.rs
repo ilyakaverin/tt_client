@@ -1,6 +1,7 @@
 mod config_bytes;
 mod config_import;
 mod core_package;
+mod endpoint_evidence;
 mod state;
 mod systemd;
 
@@ -99,6 +100,13 @@ fn build_ui(app: &Application) {
     center.append(&button);
     center.append(&feedback);
 
+    let check = Button::with_label("Check connection");
+    check.set_halign(gtk::Align::Center);
+    check.set_tooltip_text(Some(
+        "Inspect the current core invocation (not a live health check)",
+    ));
+    center.append(&check);
+
     let settings = Button::from_icon_name("emblem-system-symbolic");
     settings.add_css_class("tt-settings");
     settings.set_tooltip_text(Some("Import configuration (first setup)"));
@@ -130,6 +138,29 @@ fn build_ui(app: &Application) {
         .build();
     window.add_css_class("tt-window");
     window.set_titlebar(Some(&header));
+
+    let weak_window = window.downgrade();
+    check.connect_clicked(move |check| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        check.set_sensitive(false);
+        let weak_check = check.downgrade();
+        let weak_window = window.downgrade();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let message = endpoint_evidence::check().await;
+            if let Some(window) = weak_window.upgrade() {
+                gtk::AlertDialog::builder()
+                    .message(message)
+                    .modal(true)
+                    .build()
+                    .show(Some(&window));
+            }
+            if let Some(check) = weak_check.upgrade() {
+                check.set_sensitive(true);
+            }
+        });
+    });
 
     let weak_window = window.downgrade();
     settings.connect_clicked(move |settings| {
