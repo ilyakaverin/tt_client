@@ -25,7 +25,10 @@ getenforce
 systemctl show trusttunnel.service -p FragmentPath -p LoadState -p ActiveState
 ```
 
-Start P3 after functional acceptance.
+The maintainer deferred the custom VM run. Keep booted GNOME and
+full Polkit/SELinux acceptance open while progressing package
+documentation. The README now covers a fresh two-RPM install and a
+GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 

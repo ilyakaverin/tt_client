@@ -146,12 +146,13 @@ design, verification, an update policy and user consent.
    and running. Record package versions, conditions, passed checks,
    defects, and blocked checks in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-## P3 — packaging and polish (after functional acceptance)
+## P3 — packaging and polish
 
-- [ ] Signed distribution/package source, licensing review, clean
-  graphical installation, compatible independent core updates and
-  tested explicit recovery/rollback. No auto-start or surprise
-  interruption.
+- [x] Document the verified Fedora packages, first installation and
+  GUI-only updates.
+- [ ] Decide the GUI license and distribution scope before publishing
+  signed packages. Validate graphical installation, independent core
+  updates and rollback. Keep installation free of automatic VPN starts.
 - [ ] Review CI action version warnings, actual Cargo cache savings,
   artifact retention and dependency update policy. No billing changes
   without approval.

@@ -44,24 +44,41 @@ Run cargo fmt before checks when editing Rust. Do not launch development
 GUI as root or let tests mutate real VPN configuration. See
 [CI cost controls](docs/ci-cost-controls.md) for scoped builds and cache.
 
-## Install a successful experimental RPM
+## Install on Fedora 44 x86_64
 
-Download the current green GUI artifact from Actions, unzip it, and
-ensure the compatible core RPM is installed. For 0.2.8, use the
-[Fedora build #56 RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374/artifacts/15849806592).
+The verified development build is GUI **0.2.14** with core **1.3.0**.
+Download and unpack the needed ZIP artifacts into the same directory.
+[GUI RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47424521213/artifacts/15890228073)
+· [Core RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47334205375/artifacts/15840346671).
+
+### First installation
+
+Install both packages together so DNF can resolve the GUI dependency on
+the core. Launch **TrustTunnel** from the application menu as your desktop
+user.
 
 ```bash
-pkill -x trusttunnel-gui || true
-sudo dnf install ./trusttunnel-gui-0.2.8-1.fc44.x86_64.rpm
+sudo dnf install ./trusttunnel-core-1.3.0-1.fc44.x86_64.rpm ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
 
-For an existing 0.2.8 install, use `sudo dnf reinstall ./trusttunnel-gui-0.2.8-1.fc44.x86_64.rpm`.
-Do not install a failed or pending version. These are private development
-packages, not a signed public repository. Keep old working packages and
-protected config backups; do not share credentials. Installing GUI does
-not start or enable VPN. Core updates are independent.
+### Update the GUI
+
+If the compatible core is already installed, update only the GUI.
+
+```bash
+pkill -x trusttunnel-gui || true
+sudo dnf install ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm
+rpm -q trusttunnel-gui trusttunnel-core
+/usr/bin/trusttunnel-gui
+```
+
+Use `sudo dnf reinstall ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm`
+to install a corrected RPM of the same version. Installation leaves
+starting and enabling the VPN to the user. The CI RPMs are unsigned
+development packages. Keep an older working GUI RPM if you need the
+option to return to that version.
 
 ## Resource measurements
 
