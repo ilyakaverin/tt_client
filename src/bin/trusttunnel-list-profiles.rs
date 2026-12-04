@@ -17,27 +17,39 @@ fn row(id: &str, name: String) -> Table {
     row
 }
 
-fn selected_routing_name(directory: &Path) -> io::Result<String> {
+fn routing_catalog(directory: &Path) -> io::Result<Catalog> {
     let path = directory.join(profile_store::ROUTING_CATALOG);
     match profile_store::verify_file(&path) {
         Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok("Custom".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Catalog::default()),
         Err(error) => return Err(error),
     }
     let mut text = String::new();
     fs::File::open(path)?
         .take(MAX_DOCUMENT_BYTES as u64 + 1)
         .read_to_string(&mut text)?;
-    let catalog = Catalog::parse(&text).map_err(|_| io::ErrorKind::InvalidData)?;
-    match catalog.selected_assignment() {
-        Assignment::Custom => Ok("Custom".into()),
-        Assignment::Default => Ok("Default".into()),
-        Assignment::Named(id) => catalog
-            .rulesets()
-            .get(id)
-            .map(|ruleset| ruleset.name.clone())
-            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
-    }
+    Catalog::parse(&text).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn add_routing_metadata(row: &mut Table, catalog: &Catalog) {
+    let (assignment, name) = match catalog.selected_assignment() {
+        Assignment::Custom => ("custom", "Custom"),
+        Assignment::Default => ("default", "Default"),
+        Assignment::Named(id) => (id.as_str(), catalog.rulesets()[id].name.as_str()),
+    };
+    let choices = catalog
+        .rulesets()
+        .iter()
+        .map(|(id, ruleset)| (id.clone(), ruleset.name.clone().into()))
+        .collect::<Table>();
+    row.insert("routing_name".into(), name.into());
+    row.insert("routing_assignment".into(), assignment.into());
+    row.insert(
+        "routing_selected".into(),
+        catalog.selected().unwrap_or("").into(),
+    );
+    row.insert("routing_revision".into(), catalog.revision().into());
+    row.insert("routing_choices".into(), Value::Table(choices));
 }
 
 fn run() -> io::Result<()> {
@@ -60,8 +72,8 @@ fn run() -> io::Result<()> {
     match profile_store::profile_name(&directory.join("client.toml")) {
         Ok(name) => {
             let mut current = row("current", name);
-            if let Ok(name) = selected_routing_name(directory) {
-                current.insert("routing_name".into(), name.into());
+            if let Ok(catalog) = routing_catalog(directory) {
+                add_routing_metadata(&mut current, &catalog);
             }
             rows.push(Value::Table(current));
         }

@@ -19,8 +19,9 @@ use state::{Controls, Operation, ServiceState};
 
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
 
-fn render(controls: Controls, status: &Label, button: &Button) {
+fn render(controls: Controls, status: &Label, button: &Button, routes: &gtk::Box) {
     let (label, tone) = match controls.pending {
+        _ if controls.routing_pending => ("Applying routing profile…", "tt-pending"),
         Some(Operation::Start) => ("Starting service…", "tt-pending"),
         Some(Operation::Stop) => ("Stopping service…", "tt-pending"),
         None => {
@@ -41,6 +42,11 @@ fn render(controls: Controls, status: &Label, button: &Button) {
     }
     button.set_label(controls.button_label());
     button.set_sensitive(controls.action().is_some());
+    routes.set_sensitive(controls.can_change_routing());
+    routes.set_tooltip_text(
+        (controls.service == ServiceState::RunningUnverified)
+            .then_some("Disconnect the VPN to change routing."),
+    );
 }
 
 fn main() -> gtk::glib::ExitCode {
@@ -102,7 +108,8 @@ fn build_ui(app: &Application) {
     button.add_css_class("tt-primary");
     button.set_size_request(-1, 44);
     let controls = Rc::new(Cell::new(Controls::default()));
-    render(controls.get(), &status, &button);
+    let routes = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    render(controls.get(), &status, &button, &routes);
 
     let center = gtk::Box::new(gtk::Orientation::Vertical, 24);
     center.set_vexpand(true);
@@ -121,6 +128,14 @@ fn build_ui(app: &Application) {
     routing_name.set_wrap(true);
     routing_name.set_visible(false);
     profile_card.append(&routing_name);
+    let route_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(132)
+        .visible(false)
+        .child(&routes)
+        .build();
+    profile_card.append(&route_scroll);
     profile_card.append(&status_row);
     center.append(&profile_card);
     center.append(&button);
@@ -158,6 +173,12 @@ fn build_ui(app: &Application) {
     window.add_css_class("tt-window");
     window.set_titlebar(Some(&header));
 
+    let refresh = gtk::gio::SimpleAction::new("refresh-profiles", None);
+    window.add_action(&refresh);
+    let weak_refresh = refresh.downgrade();
+    let weak_routes = routes.downgrade();
+    let weak_route_scroll = route_scroll.downgrade();
+    let routing_feedback = feedback.downgrade();
     let weak_window = window.downgrade();
     let weak_profile_name = profile_name.downgrade();
     let weak_routing_name = routing_name.downgrade();
@@ -174,16 +195,20 @@ fn build_ui(app: &Application) {
         let controls = profile_controls.clone();
         let status = profile_status.clone();
         let button = profile_button.clone();
+        let routes = weak_routes.clone();
+        let route_scroll = weak_route_scroll.clone();
+        let refresh = weak_refresh.clone();
+        let feedback = routing_feedback.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = profile_inventory::list().await;
             if revision != inventory_revision.get() {
                 return;
             }
+            let selected = result
+                .as_ref()
+                .ok()
+                .and_then(|items| items.iter().find(|item| item.id == "current"));
             if let Some(label) = weak_routing.upgrade() {
-                let selected = result
-                    .as_ref()
-                    .ok()
-                    .and_then(|items| items.iter().find(|item| item.id == "current"));
                 if let Some(item) = selected {
                     let name = item.routing_name.as_deref().unwrap_or("Unavailable");
                     label.set_label(&format!("Routing profile · {name}"));
@@ -191,27 +216,98 @@ fn build_ui(app: &Application) {
                 label.set_visible(selected.is_some());
             }
             let mut current = controls.get();
-            current.has_profile = result
-                .as_ref()
-                .ok()
-                .map(|items| items.iter().any(|item| item.id == "current"));
+            current.has_profile = result.as_ref().ok().map(|_| selected.is_some());
             controls.set(current);
             if let Some(label) = weak_label.upgrade() {
-                match result {
-                    Ok(items) => {
-                        let selected = items.iter().find(|item| item.id == "current");
-                        label.set_label(
-                            selected.map_or("No profile selected", |item| item.name.as_str()),
-                        );
-                    }
-                    Err(_) => label.set_label("Profile unavailable"),
-                }
+                let name = if result.is_ok() {
+                    selected.map_or("No profile selected", |item| item.name.as_str())
+                } else {
+                    "Profile unavailable"
+                };
+                label.set_label(name);
             }
-            if let (Some(status), Some(button)) = (status.upgrade(), button.upgrade()) {
-                render(current, &status, &button);
+            if let (Some(status), Some(button), Some(routes), Some(scroll)) = (
+                status.upgrade(),
+                button.upgrade(),
+                routes.upgrade(),
+                route_scroll.upgrade(),
+            ) {
+                while let Some(child) = routes.first_child() {
+                    routes.remove(&child);
+                }
+                if let Some(routing) = selected.and_then(|item| item.routing.as_ref()) {
+                    let selected = routing.selected.clone();
+                    let revision = routing.revision;
+                    let controls = controls.clone();
+                    let refresh = refresh.clone();
+                    let status = status.downgrade();
+                    let button = button.downgrade();
+                    let weak_routes = routes.downgrade();
+                    let activate = Rc::new(move |assignment: String| {
+                        let mut current = controls.get();
+                        if !current.can_change_routing() {
+                            return;
+                        }
+                        current.routing_pending = true;
+                        controls.set(current);
+                        if let (Some(status), Some(button), Some(routes)) =
+                            (status.upgrade(), button.upgrade(), weak_routes.upgrade())
+                        {
+                            render(current, &status, &button, &routes);
+                        }
+                        if let Some(feedback) = feedback.upgrade() {
+                            feedback.set_visible(false);
+                        }
+                        let (selected, controls, refresh, feedback) = (
+                            selected.clone(),
+                            controls.clone(),
+                            refresh.clone(),
+                            feedback.clone(),
+                        );
+                        gtk::glib::MainContext::default().spawn_local(async move {
+                            let result = config_import::assign_current_routing(
+                                &assignment,
+                                &selected,
+                                revision,
+                            )
+                            .await;
+                            let mut current = controls.get();
+                            current.routing_pending = false;
+                            controls.set(current);
+                            if let (Err(error), Some(feedback)) = (result, feedback.upgrade()) {
+                                feedback.set_label(error);
+                                feedback.set_visible(true);
+                            }
+                            if let Some(refresh) = refresh.upgrade() {
+                                refresh.activate(None);
+                            }
+                        });
+                    });
+                    for (id, name) in &routing.choices {
+                        let active = id == &routing.assignment;
+                        let row = gtk::ToggleButton::with_label(name);
+                        row.set_active(active);
+                        if let Some(text) = row.child().and_downcast::<Label>() {
+                            text.set_wrap(true);
+                        }
+                        let assignment = if active { "default".into() } else { id.clone() };
+                        let activate = activate.clone();
+                        row.connect_toggled(move |row| {
+                            if row.is_active() != active {
+                                row.set_active(active);
+                                activate(assignment.clone());
+                            }
+                        });
+                        routes.append(&row);
+                    }
+                }
+                scroll.set_visible(routes.first_child().is_some());
+                render(current, &status, &button, &routes);
             }
         });
     });
+    let refresh_profiles = changed.clone();
+    refresh.connect_activate(move |_, _| refresh_profiles());
     changed();
     settings.connect_clicked(move |_| {
         if let Some(window) = weak_window.upgrade() {
@@ -223,24 +319,29 @@ fn build_ui(app: &Application) {
         let controls = controls.clone();
         let weak_status = status.downgrade();
         let weak_feedback = feedback.downgrade();
+        let weak_routes = routes.downgrade();
         button.connect_clicked(move |button| {
             let mut current = controls.get();
             let Some(operation) = current.action() else {
                 return;
             };
-            let (Some(status), Some(feedback)) = (weak_status.upgrade(), weak_feedback.upgrade())
-            else {
+            let (Some(status), Some(feedback), Some(routes)) = (
+                weak_status.upgrade(),
+                weak_feedback.upgrade(),
+                weak_routes.upgrade(),
+            ) else {
                 return;
             };
             current.pending = Some(operation);
             controls.set(current);
-            render(current, &status, button);
+            render(current, &status, button, &routes);
             feedback.set_visible(false);
 
             let controls = controls.clone();
             let weak_status = weak_status.clone();
             let weak_feedback = weak_feedback.clone();
             let weak_button = button.downgrade();
+            let weak_routes = weak_routes.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = systemd::request(operation).await;
                 let observed = systemd::current_state().await;
@@ -249,12 +350,13 @@ fn build_ui(app: &Application) {
                 current.pending = None;
                 controls.set(current);
 
-                if let (Some(status), Some(button), Some(feedback)) = (
+                if let (Some(status), Some(button), Some(feedback), Some(routes)) = (
                     weak_status.upgrade(),
                     weak_button.upgrade(),
                     weak_feedback.upgrade(),
+                    weak_routes.upgrade(),
                 ) {
-                    render(current, &status, &button);
+                    render(current, &status, &button, &routes);
                     if let Err(error) = result {
                         feedback.set_label(&format!("Service request failed: {error}"));
                         feedback.set_visible(true);
@@ -266,13 +368,18 @@ fn build_ui(app: &Application) {
 
     let weak_status = status.downgrade();
     let weak_button = button.downgrade();
+    let weak_routes = routes.downgrade();
     let monitor = gtk::glib::MainContext::default().spawn_local(async move {
         systemd::monitor(move |result| {
             let mut current = controls.get();
             current.service = result.unwrap_or(ServiceState::Unavailable);
             controls.set(current);
-            if let (Some(status), Some(button)) = (weak_status.upgrade(), weak_button.upgrade()) {
-                render(current, &status, &button);
+            if let (Some(status), Some(button), Some(routes)) = (
+                weak_status.upgrade(),
+                weak_button.upgrade(),
+                weak_routes.upgrade(),
+            ) {
+                render(current, &status, &button, &routes);
             }
         })
         .await;

@@ -86,18 +86,27 @@ pub struct Controls {
     pub service: ServiceState,
     pub pending: Option<Operation>,
     pub has_profile: Option<bool>,
+    pub routing_pending: bool,
 }
 
 impl Controls {
     pub fn action(self) -> Option<Operation> {
         let action = self.service.action();
         if self.pending.is_some()
+            || self.routing_pending
             || (self.has_profile == Some(false) && action == Some(Operation::Start))
         {
             None
         } else {
             action
         }
+    }
+
+    pub fn can_change_routing(self) -> bool {
+        self.has_profile == Some(true)
+            && !self.routing_pending
+            && self.pending.is_none()
+            && self.service.action() == Some(Operation::Start)
     }
 
     pub fn button_label(self) -> &'static str {
@@ -175,6 +184,7 @@ mod tests {
             service: ServiceState::Inactive,
             pending: Some(Operation::Start),
             has_profile: None,
+            routing_pending: false,
         };
         assert_eq!(controls.action(), None);
         assert_eq!(controls.button_label(), "Starting…");

@@ -207,19 +207,12 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
             let (Some(window), Some(content)) = (window.upgrade(), content.upgrade()) else {
                 return;
             };
-            let patch = toml::Table::from_iter([
-                ("routing_assignment".into(), id.clone().into()),
-                ("routing_revision".into(), revision.into()),
-                ("routing_selected".into(), selected.clone().into()),
-            ]);
-            let Ok(patch) = toml::to_string(&patch) else {
-                feedback.set_label("Cannot encode the routing assignment.");
-                return;
-            };
+            let id = id.clone();
+            let selected = selected.clone();
             content.set_sensitive(false);
             let feedback = feedback.clone();
             gtk::glib::MainContext::default().spawn_local(async move {
-                match crate::config_import::edit("current", &patch).await {
+                match crate::config_import::assign_current_routing(&id, &selected, revision).await {
                     Ok(()) => window.close(),
                     Err(error) => {
                         feedback.set_label(error);

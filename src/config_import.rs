@@ -117,6 +117,20 @@ pub async fn edit(id: &str, patch: &str) -> Result<(), &'static str> {
     change("edit", &input).await
 }
 
+pub async fn assign_current_routing(
+    assignment: &str,
+    selected: &str,
+    revision: i64,
+) -> Result<(), &'static str> {
+    let patch = toml::Table::from_iter([
+        ("routing_assignment".into(), assignment.into()),
+        ("routing_revision".into(), revision.into()),
+        ("routing_selected".into(), selected.into()),
+    ]);
+    let patch = toml::to_string(&patch).map_err(|_| "Cannot encode the routing assignment.")?;
+    edit("current", &patch).await
+}
+
 async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
     let args = [
         OsStr::new("/usr/bin/pkexec"),

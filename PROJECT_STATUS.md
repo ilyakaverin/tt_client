@@ -26,6 +26,16 @@ after functional acceptance.
 
 ## Current versions and build status
 
+- GUI 0.2.12 adds saved routing rulesets as toggle buttons in the main
+  window. While the unit is stopped, clicking an inactive ruleset
+  assigns it immediately; clicking the active ruleset applies Default
+  (General with no domain/IP exclusions). The catalog is preserved.
+  Current assignment and ruleset names are read under the shared
+  inventory lock. Writes use the existing revision, selected-profile
+  identity and stopped-service guards. Local Fedora formatting, locked
+  checks, strict Clippy, 51 tests, release build and RPM checks passed.
+  Isolated GTK and helper fixtures covered switching, returning to
+  Default and refusal while running. Live desktop verification is pending.
 - GUI 0.2.11 removes the built-in .ru/.рф template from the ruleset
   editor. Previously saved rulesets remain available. The routing forms
   explain which destinations use the tunnel and which bypass it, and the
