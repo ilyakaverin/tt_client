@@ -3,9 +3,9 @@ name: Core RPM
 on:
   push:
     branches: [main]
-    paths: ['packaging/rpm/**', '.github/workflows/core-rpm.yml']
+    paths: ['packaging/rpm/trusttunnel-core.spec', '.github/workflows/core-rpm.yml']
   pull_request:
-    paths: ['packaging/rpm/**', '.github/workflows/core-rpm.yml']
+    paths: ['packaging/rpm/trusttunnel-core.spec', '.github/workflows/core-rpm.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -18,6 +18,12 @@ on:
       sha256:
         description: SHA-256 of the reviewed original release archive
         required: true
+
+# Explicit manual builds can have different reviewed upstream inputs.
+# Do not cancel them when an unrelated push arrives.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

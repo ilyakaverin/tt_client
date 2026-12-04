@@ -3,8 +3,40 @@ name: Fedora build
 on:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'build.rs'
+      - 'rustfmt.toml'
+      - '.rustfmt.toml'
+      - 'rust-toolchain*'
+      - 'packaging/desktop/**'
+      - 'packaging/polkit/**'
+      - 'packaging/systemd/**'
+      - 'packaging/rpm/trusttunnel-gui.spec'
+      - '.github/workflows/fedora.yml'
   pull_request:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'build.rs'
+      - 'rustfmt.toml'
+      - '.rustfmt.toml'
+      - 'rust-toolchain*'
+      - 'packaging/desktop/**'
+      - 'packaging/polkit/**'
+      - 'packaging/systemd/**'
+      - 'packaging/rpm/trusttunnel-gui.spec'
+      - '.github/workflows/fedora.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -17,20 +49,33 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
+      CARGO_HOME: /github/home/.cargo
     steps:
       - name: Install Fedora build dependencies
-        run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip findutils rpm-build desktop-file-utils systemd-rpm-macros shadow-utils util-linux
+        run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip zstd findutils rpm-build desktop-file-utils systemd-rpm-macros shadow-utils util-linux
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check formatting
+        run: cargo fmt --check
+      # Cache only downloaded package data; do not archive target/, secrets,
+      # credentials, build products, or the privileged executable.
+      - name: Restore Cargo downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            /github/home/.cargo/registry/index
+            /github/home/.cargo/registry/cache
+            /github/home/.cargo/git/db
+          key: cargo-downloads-fc44-x86_64-v1-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-downloads-fc44-x86_64-v1-
       - name: Resolve dependencies
         run: |
           rustc --version
           cargo --version
           pkg-config --modversion gtk4
           if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
-      - name: Check formatting
-        run: cargo fmt --check
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
