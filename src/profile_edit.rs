@@ -420,7 +420,10 @@ pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed
             patch.insert(key.into(), Value::String(value));
         }
         if !password.text().is_empty() {
-            patch.insert("password".into(), Value::String(password.text().to_string()));
+            patch.insert(
+                "password".into(),
+                Value::String(password.text().to_string()),
+            );
         }
         if addresses.text().as_str() != list_text(&snapshot, "addresses", ", ") {
             patch.insert("addresses".into(), list_value(&addresses.text()));

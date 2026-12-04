@@ -99,9 +99,7 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
             if let Some(value) = source.get(key) {
                 let safe = match key {
                     "name" | "hostname" | "username" | "upstream_protocol" | "vpn_mode"
-                    | "tls_profile" | "custom_sni" => {
-                        value.as_str().is_some()
-                    }
+                    | "tls_profile" | "custom_sni" => value.as_str().is_some(),
                     "killswitch_enabled"
                     | "change_system_dns"
                     | "exclusions_tcp_early_ack_enabled"
@@ -188,7 +186,13 @@ pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
             "tls_profile" => matches!(
                 value.as_str(),
                 Some(
-                    "chrome" | "chrome_canary" | "safari" | "firefox" | "okhttp" | "openssl" | "boringssl"
+                    "chrome"
+                        | "chrome_canary"
+                        | "safari"
+                        | "firefox"
+                        | "okhttp"
+                        | "openssl"
+                        | "boringssl"
                 )
             ),
             "custom_sni" => value.as_str().is_some_and(|text| {
