@@ -33,7 +33,11 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
     notice.set_xalign(0.0);
     content.append(&notice);
     let hostname = field(&content, "New server hostname", false);
-    let addresses = field(&content, "New addresses (host:port, comma separated)", false);
+    let addresses = field(
+        &content,
+        "New addresses (host:port, comma separated)",
+        false,
+    );
     let username = field(&content, "New username", false);
     let password = field(&content, "New password", true);
     let protocol_label = Label::new(Some("Protocol"));
@@ -85,8 +89,8 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
         if !addresses.is_empty() {
             patch.insert("addresses".into(), Value::Array(addresses));
         }
-        if let Some(value) = ["http2", "http3", "auto"]
-            .get(protocol.selected().wrapping_sub(1) as usize)
+        if let Some(value) =
+            ["http2", "http3", "auto"].get(protocol.selected().wrapping_sub(1) as usize)
         {
             patch.insert("upstream_protocol".into(), Value::String((*value).into()));
         }
