@@ -4,29 +4,30 @@ Snapshot: 2026-12-04. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
-## Current versions and immediate blocker
+## Current versions and build status
 
 - GUI source: 0.2.5, code commit
-  [87faca3](https://github.com/ilyakaverin/tt_client/commit/87faca39da62d86c86ac5e645996b43519f76419).
-- Last green GUI: 0.2.4, [Fedora build #50](https://github.com/ilyakaverin/tt_client/actions/runs/47334205377),
-  43 passing tests, RPM produced, Cargo download cache saved.
-  [RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47334205377/artifacts/15840784602)
-  was available when verified; retention is seven days.
-- Current 0.2.5 [build #52](https://github.com/ilyakaverin/tt_client/actions/runs/47336097223)
-  FAILED at Lint after formatting passed. Rust error E0034 in
-  src/profile_dialog.rs:250 and :255: EntryExt::is_visible (text
-  visibility) and WidgetExt::is_visible (widget visibility) are both
-  in scope. Use the latter explicitly for client_random/auth_key or
-  preferably derive persisted auth values from explicit selected mode
-  plus legacy dual-value preservation. Do not accidentally use password
-  visibility to determine whether a credential is saved. Test both
-  authentication modes, collapsed Advanced, and successive link imports.
-  Run local fmt/check/clippy/test before pushing. No 0.2.5 RPM from #52.
+  [378d668](https://github.com/ilyakaverin/tt_client/commit/378d668).
+  The new-profile form reads `WidgetExt::is_visible` explicitly for both
+  TLS authentication fields. Password masking remains independent of
+  serialization. Cargo.lock pins the resolved dependencies.
+- Latest green GUI: 0.2.5, [Fedora build #53](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909).
+  Formatting, strict Clippy, tests, release build, and RPM checks passed.
+  Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909/artifacts/15842409360)
+  for Fedora 44 x86_64, with seven-day retention. Previous
+  [build #52](https://github.com/ilyakaverin/tt_client/actions/runs/47336097223)
+  failed with E0034 at Clippy. The Actions API confirmed the RPM upload.
+  The cloud machine received HTTP 403 when downloading the archive.
+- Local Debian 13 x86_64 checks passed with Rust 1.94.0 and GTK 4.18.6:
+  formatting, locked all-target check and strict Clippy, 43 tests,
+  and the locked release build. The release GUI opened under Xvfb.
+  A separate GTK form check with synthetic data covered manual input,
+  masked fields, both TLS modes, a collapsed Advanced section, DNS,
+  and successive static links with and without both authentication values.
 - Official core 1.3.0-1.fc44.x86_64, [Core RPM #19](https://github.com/ilyakaverin/tt_client/actions/runs/47334205375)
   successful. Independent update; do not rebuild for GUI changes.
 - Actual installed GUI version on the maintainer's Fedora is not confirmed
   by the last chat. Ask for rpm -q or inspect locally with consent.
-- This handoff commit changes documentation only, not the compile failure.
 
 ## Implemented architecture and files
 
@@ -82,8 +83,8 @@ and rpm -q to diagnose without exposing config contents.
 - 0.2.2 prefilled saved endpoint/routing settings and corrected the
   stopped-service Job parsing. 0.2.3 aligned edit form with mobile and
   granted routine passwordless profile operations. 0.2.4 closes profile
-  manager after successful selection. 0.2.5 aligns creation fields but
-  is not buildable yet (see blocker above).
+  manager after successful selection. 0.2.5 aligns creation fields and
+  passes local build checks.
 - Server name, address(es), domain from certificate, username/password,
   routing selector and DNS; Advanced protocol, TLS fingerprint, SNI,
   conditional client random or auth key, PEM and IPv6.
@@ -120,8 +121,7 @@ benchmark. No final design work until functionality is stable.
 Other known limitations: separate external systemd start race;
 TOML reserialization does not preserve comments; no automatic edit
 backup/transaction recovery across shared configs; validation is
-structural and not full upstream validation (including PEM); no
-committed Cargo.lock despite existing requirement. Review helper
+structural and not full upstream validation (including PEM). Review helper
 input bounds and interrupted selection/mutation behavior before
 expanding authorization. Existing historical ADR status labels may
 lag actual implementation. See docs/acceptance-0.2.0.md through

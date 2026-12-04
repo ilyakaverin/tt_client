@@ -6,12 +6,12 @@ Read AGENTS.md and PROJECT_STATUS.md first.
 
 ## P0 — restore green 0.2.5 and establish a local baseline
 
-- [ ] Fix E0034 in profile_dialog.rs (see PROJECT_STATUS.md); ensure
+- [x] Fix E0034 in profile_dialog.rs (see PROJECT_STATUS.md); ensure
   correct widget-vs-password visibility semantics and auth value
   preservation even with Advanced collapsed.
-- [ ] Generate/review/commit Cargo.lock, use --locked for reproducible
+- [x] Generate/review/commit Cargo.lock, use --locked for reproducible
   checks. Avoid unrelated dependency upgrades.
-- [ ] Run fmt, check, Clippy, tests and release build locally on Fedora
+- [x] Run fmt, check, Clippy, tests and release build locally on Fedora
   or an equivalent environment. Then confirm GUI CI and RPM artifact;
   no unnecessary Core build.
 - [ ] Test creation manually and with valid/invalid tt://, successive
@@ -37,14 +37,38 @@ complete implementation. Before code, read versioned upstream sources:
 - https://github.com/TrustTunnel/TrustTunnelClient/blob/v1.3.0/trusttunnel/src/config.cpp
 
 Design the data model and migration before adding helpers or GUI.
-Decide how stable association survives the special current ID and
-selection moving files. Preserve independent legacy rules as custom
-profiles or an explicit legacy state, never silently replace them.
-Do not add arbitrary application metadata to upstream TOML without
-checking compatibility. Prefer a small root-protected store and
-narrow helper operations over new daemon/dependency. Define transaction,
-locking, interruption and recovery semantics, and scope changes to
-the selected running connection; never hot-edit or reconnect silently.
+
+1. Model a named ruleset with a stable UUID, name, default mode, and
+   separate VPN and bypass lists, following mobile v1.3.0. TrustTunnel
+   CLI v1.3.0 consumes one effective list. Default VPN maps to
+   `general` with the bypass list in `exclusions`. Default bypass
+   maps to `selective` with the VPN list in `exclusions`. Retain the
+   inactive list when the mode changes and show which list applies.
+   Verify domain/wildcard matching against the core before normalizing
+   new input. Leave existing rule strings and per-connection TUN CIDRs,
+   DNS and kill-switch options intact.
+2. Define a versioned root-protected metadata store for rulesets and
+   connection assignments outside upstream TOML. Reuse saved connection
+   UUIDs and persist the selected UUID separately from the `current`
+   alias. On Select, keep both connection IDs when preserving the old
+   config and publishing the new one. Keep existing per-connection rules
+   as Custom until explicitly assigned. Default is immutable (`general`,
+   empty `exclusions`). Require explicit reassignment before deleting a
+   ruleset that is still referenced.
+3. Materialize only `vpn_mode` and `exclusions` through the existing
+   validated helper path. Apply changes to an inactive assignment when
+   selecting that connection. Require a stopped service to change the
+   selected connection's effective rules, including edits to a shared
+   ruleset it uses. Keep one profile lock and define recovery for
+   interruptions between writing metadata and publishing `client.toml`.
+   Stage protected files, fsync and atomically publish each file, and
+   use a durable transaction record to reconcile partial publication
+   before allowing another mutation. Reject stale edits and ambiguous
+   recovery. Document the independent external systemd start race.
+4. Add a native GTK ruleset manager and the same selector to Add and
+   Edit once storage and helper tests pass. Use narrowly scoped actions,
+   keep the GUI unprivileged, and exercise assignment, switching,
+   recovery and upgrade on disposable Fedora fixtures.
 
 Suggested acceptance:
 - [ ] Named ruleset create, list, rename, edit, assign, delete with

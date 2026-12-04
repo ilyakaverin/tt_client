@@ -7,7 +7,7 @@ not a finished or fully tested distribution.
 ## Start here
 
 - [AGENTS.md](AGENTS.md) — mandatory development and safety constraints.
-- [PROJECT_STATUS.md](PROJECT_STATUS.md) — current versions, CI blocker,
+- [PROJECT_STATUS.md](PROJECT_STATUS.md) — current versions, CI status,
   architecture, paths, features and verification gaps.
 - [ROADMAP.md](ROADMAP.md) — ordered next tasks.
 - [Architecture decisions](docs/adr/) — historical design reasoning;
@@ -47,16 +47,17 @@ GUI as root or let tests mutate real VPN configuration. See
 ## Install a successful experimental RPM
 
 Download the current green GUI artifact from Actions, unzip it, and
-ensure compatible core RPM is installed. For the last verified green
-0.2.4 (see PROJECT_STATUS.md for newer status):
+ensure the compatible core RPM is installed. For 0.2.5, use the
+[Fedora build #53 RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909/artifacts/15842409360).
 
 ```bash
 pkill -x trusttunnel-gui || true
-sudo dnf install ./trusttunnel-gui-0.2.4-1.fc44.x86_64.rpm
+sudo dnf install ./trusttunnel-gui-0.2.5-1.fc44.x86_64.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
 
+For an existing 0.2.5 install, use `sudo dnf reinstall ./trusttunnel-gui-0.2.5-1.fc44.x86_64.rpm`.
 Do not install a failed or pending version. These are private development
 packages, not a signed public repository. Keep old working packages and
 protected config backups; do not share credentials. Installing GUI does
