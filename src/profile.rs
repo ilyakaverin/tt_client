@@ -46,8 +46,8 @@ impl Profile {
         if link.len() > crate::config_bytes::MAX_BYTES {
             return Err("Link is too large.");
         }
-        let config = trusttunnel_deeplink::decode(link.trim())
-            .map_err(|_| "Invalid TrustTunnel link.")?;
+        let config =
+            trusttunnel_deeplink::decode(link.trim()).map_err(|_| "Invalid TrustTunnel link.")?;
         if config.subscription_url.is_some() {
             return Err("Subscription links are not supported yet.");
         }

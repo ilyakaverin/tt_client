@@ -3,6 +3,8 @@ mod config_import;
 mod core_package;
 mod profile;
 mod profile_dialog;
+mod profile_inventory;
+mod profile_manager;
 mod state;
 mod systemd;
 
@@ -97,13 +99,16 @@ fn build_ui(app: &Application) {
     let center = gtk::Box::new(gtk::Orientation::Vertical, 24);
     center.set_vexpand(true);
     center.set_valign(gtk::Align::Center);
+    let profile_name = Label::new(Some("Checking profile…"));
+    profile_name.set_wrap(true);
+    center.append(&profile_name);
     center.append(&status_row);
     center.append(&button);
     center.append(&feedback);
 
     let settings = Button::from_icon_name("emblem-system-symbolic");
     settings.add_css_class("tt-settings");
-    settings.set_tooltip_text(Some("Add VPN profile"));
+    settings.set_tooltip_text(Some("Manage VPN profiles"));
     settings.set_sensitive(std::path::Path::new(config_import::HELPER).is_file());
 
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -134,9 +139,40 @@ fn build_ui(app: &Application) {
     window.set_titlebar(Some(&header));
 
     let weak_window = window.downgrade();
+    let weak_profile_name = profile_name.downgrade();
+    let profile_controls = controls.clone();
+    let profile_status = status.downgrade();
+    let profile_button = button.downgrade();
+    let changed: Rc<dyn Fn()> = Rc::new(move || {
+        let weak_label = weak_profile_name.clone();
+        let controls = profile_controls.clone();
+        let status = profile_status.clone();
+        let button = profile_button.clone();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let result = profile_inventory::list().await;
+            let mut current = controls.get();
+            current.has_profile = result.as_ref().ok().map(|items| {
+                items.iter().any(|item| item.id == "current")
+            });
+            controls.set(current);
+            if let Some(label) = weak_label.upgrade() {
+                match result {
+                    Ok(items) => {
+                        let selected = items.iter().find(|item| item.id == "current");
+                        label.set_label(selected.map_or("No profile selected", |item| item.name.as_str()));
+                    }
+                    Err(_) => label.set_label("Profile unavailable"),
+                }
+            }
+            if let (Some(status), Some(button)) = (status.upgrade(), button.upgrade()) {
+                render(current, &status, &button);
+            }
+        });
+    });
+    changed();
     settings.connect_clicked(move |_| {
         if let Some(window) = weak_window.upgrade() {
-            profile_dialog::open(&window);
+            profile_manager::open(&window, changed.clone());
         }
     });
 

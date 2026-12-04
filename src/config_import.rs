@@ -31,10 +31,37 @@ pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
     if process.has_exited() {
         match process.exit_status() {
             3 => return Ok("Profile saved. Your existing connection is unchanged."),
-            5 => return Ok("Profile saved, but initial connection setup failed. Existing configuration was not replaced."),
             4 => return Err("The installer rejected the profile."),
             _ => {}
         }
     }
     Err("Import cancelled or failed. No existing configuration was replaced.")
+}
+
+pub async fn delete(id: &str) -> Result<(), &'static str> {
+    let args = [
+        OsStr::new("/usr/bin/pkexec"),
+        OsStr::new("--disable-internal-agent"),
+        OsStr::new(HELPER),
+        OsStr::new("delete"),
+    ];
+    let process = gio::Subprocess::newv(
+        &args,
+        gio::SubprocessFlags::STDIN_PIPE
+            | gio::SubprocessFlags::STDOUT_SILENCE
+            | gio::SubprocessFlags::STDERR_SILENCE,
+    )
+    .map_err(|_| "Cannot launch the profile helper.")?;
+    let input = glib::Bytes::from_owned(id.as_bytes().to_vec());
+    process
+        .communicate_future(Some(&input))
+        .await
+        .map_err(|_| "Deletion failed. Refresh the profile list.")?;
+    if process.is_successful() {
+        return Ok(());
+    }
+    if process.has_exited() && process.exit_status() == 6 {
+        return Err("Disconnect the VPN before deleting the selected profile.");
+    }
+    Err("Deletion cancelled or failed. Refresh the profile list.")
 }

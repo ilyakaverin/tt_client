@@ -1,6 +1,6 @@
 //! Native profile editor. Secrets never enter a subprocess command line.
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Button, CheckButton, Entry, TextView, Window};
+use gtk::{Button, CheckButton, Entry, TextView, Window};
 
 use crate::profile::Profile;
 
@@ -95,7 +95,8 @@ impl Fields {
             .build();
         extra.append(&cert_scroll);
         let ipv6 = CheckButton::with_label("Endpoint supports IPv6");
-        let skip_verification = CheckButton::with_label("Disable certificate verification (unsafe)");
+        let skip_verification =
+            CheckButton::with_label("Disable certificate verification (unsafe)");
         let anti_dpi = CheckButton::with_label("Anti-DPI");
         for field in [&ipv6, &skip_verification, &anti_dpi] {
             extra.append(field);
@@ -165,7 +166,8 @@ impl Fields {
     }
 }
 
-pub fn open(parent: &ApplicationWindow) {
+pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
+    let on_saved = std::rc::Rc::new(on_saved);
     let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
     form.set_margin_top(16);
     form.set_margin_bottom(16);
@@ -237,6 +239,7 @@ pub fn open(parent: &ApplicationWindow) {
         };
         form.set_sensitive(false);
         let feedback = feedback.clone();
+        let on_saved = on_saved.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let message = crate::config_import::install(bytes).await;
             form.set_sensitive(true);
@@ -249,6 +252,7 @@ pub fn open(parent: &ApplicationWindow) {
                             .build()
                             .show(Some(&parent));
                     }
+                    on_saved();
                     window.close();
                 }
                 Err(message) => feedback.set_label(message),

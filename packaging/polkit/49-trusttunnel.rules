@@ -11,5 +11,10 @@ polkit.addRule(function(action, subject) {
         subject.isInGroup("wheel")) {
         return polkit.Result.YES;
     }
+    if (action.id === "io.github.ilyakaverin.TrustTunnelGui.list-profiles" &&
+        subject.local && subject.active &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
     // Other requests continue through existing system policy.
 });

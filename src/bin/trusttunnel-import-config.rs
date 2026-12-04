@@ -1,31 +1,17 @@
 //! One-shot, administrator-authorized profile creation.
-//! No user-selected privileged paths, subprocesses, or network operations.
+//! No user-selected privileged paths or network operations.
 
 #[path = "../config_bytes.rs"]
 mod config_bytes;
+#[path = "../profile_store.rs"]
+#[allow(dead_code)]
+mod profile_store;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::ExitCode;
-
-const DIRECTORY: &str = "/etc/trusttunnel";
-
-fn verify_directory(path: &Path, private: bool) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir()
-        || meta.uid() != 0
-        || meta.mode() & 0o022 != 0
-        || (private && meta.mode() & 0o7777 != 0o700)
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Unsafe configuration directory",
-        ));
-    }
-    Ok(())
-}
 
 fn publish(directory: &Path, bytes: &[u8], owner: u32) -> io::Result<()> {
     publish_named(directory, "client.toml", bytes, owner)
@@ -62,36 +48,87 @@ fn publish_named(directory: &Path, name: &str, bytes: &[u8], owner: u32) -> io::
     File::open(directory)?.sync_all()
 }
 
+fn service_stopped() -> io::Result<bool> {
+    let output = std::process::Command::new("/usr/bin/timeout")
+        .args([
+            "5s",
+            "/usr/bin/systemctl",
+            "show",
+            "trusttunnel.service",
+            "--all",
+            "--property=ActiveState",
+            "--property=Job",
+        ])
+        .env_clear()
+        .env("LC_ALL", "C")
+        .output()?;
+    let text = std::str::from_utf8(&output.stdout)
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(output.status.success()
+        && text.lines().any(|line| {
+            matches!(line, "ActiveState=inactive" | "ActiveState=failed")
+        })
+        && text.lines().any(|line| line == "Job=0"))
+}
+
+fn delete(directory: &Path, profiles: &Path, id: &str) -> io::Result<u8> {
+    let path = if id == "current" {
+        if !service_stopped()? {
+            return Ok(6);
+        }
+        directory.join("client.toml")
+    } else if profile_store::valid_id(id) {
+        profiles.join(format!("{id}.toml"))
+    } else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    profile_store::verify_file(&path)?;
+    fs::remove_file(&path)?;
+    File::open(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+    Ok(0)
+}
+
 fn run() -> io::Result<u8> {
-    if std::env::args_os().len() != 1 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Arguments are not supported",
-        ));
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    profile_store::verify_directory(Path::new("/etc"), false)?;
+    let directory = Path::new(profile_store::DIRECTORY);
+    profile_store::verify_directory(directory, true)?;
+    let profiles = directory.join("profiles");
+    profile_store::verify_directory(&profiles, true)?;
+
+    // Serialize profile mutations; this does not lock external systemd callers.
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(directory.join(".profiles.lock"))?;
+    lock.lock()?;
+    if args.len() == 1 && args[0] == "delete" {
+        let mut id = String::new();
+        io::stdin().lock().take(64).read_to_string(&mut id)?;
+        return delete(directory, &profiles, id.trim());
     }
-    verify_directory(Path::new("/etc"), false)?;
-    let directory = Path::new(DIRECTORY);
-    verify_directory(directory, true)?;
+    if !args.is_empty() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
         .take((config_bytes::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
-    let profiles = directory.join("profiles");
-    verify_directory(&profiles, true)?;
+    match publish(directory, &bytes, 0) {
+        Ok(()) => return Ok(0),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
     let id = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
     let id = id.trim();
-    if id.len() != 36 || !id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid profile ID"));
+    if !profile_store::valid_id(id) {
+        return Err(io::ErrorKind::InvalidData.into());
     }
     publish_named(&profiles, &format!("{id}.toml"), &bytes, 0)?;
-    // A first profile also provisions the existing service's configuration.
-    // Never replace it, and keep the profile and active config separate files.
-    match publish(directory, &bytes, 0) {
-        Ok(()) => Ok(0),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(3),
-        Err(_) => Ok(5),
-    }
+    Ok(3)
 }
 
 fn main() -> ExitCode {

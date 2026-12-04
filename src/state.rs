@@ -85,11 +85,16 @@ impl ServiceState {
 pub struct Controls {
     pub service: ServiceState,
     pub pending: Option<Operation>,
+    pub has_profile: Option<bool>,
 }
 
 impl Controls {
     pub fn action(self) -> Option<Operation> {
         if self.pending.is_some() {
+            None
+        } else if self.has_profile == Some(false)
+            && self.service.action() == Some(Operation::Start)
+        {
             None
         } else {
             self.service.action()
@@ -170,6 +175,7 @@ mod tests {
         let controls = Controls {
             service: ServiceState::Inactive,
             pending: Some(Operation::Start),
+            has_profile: None,
         };
         assert_eq!(controls.action(), None);
         assert_eq!(controls.button_label(), "Starting…");
