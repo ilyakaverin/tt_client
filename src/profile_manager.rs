@@ -38,6 +38,48 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                     label.set_xalign(0.0);
                     label.set_hexpand(true);
                     row.append(&label);
+                    if !current {
+                        let select = Button::with_label("Select");
+                        row.append(&select);
+                        let id = item.id.clone();
+                        let weak_window = window.downgrade();
+                        let weak_list = list.downgrade();
+                        let weak_feedback = feedback.downgrade();
+                        let changed = changed.clone();
+                        select.connect_clicked(move |_| {
+                            let (Some(window), Some(list), Some(feedback)) = (
+                                weak_window.upgrade(),
+                                weak_list.upgrade(),
+                                weak_feedback.upgrade(),
+                            ) else {
+                                return;
+                            };
+                            let id = id.clone();
+                            let changed = changed.clone();
+                            list.set_sensitive(false);
+                            gtk::glib::MainContext::default().spawn_local(async move {
+                                let dialog = gtk::AlertDialog::builder()
+                                    .message("Select VPN profile?")
+                                    .detail("Disconnect first. The previous configuration is saved; the new profile may use different routing and DNS.")
+                                    .buttons(["Cancel", "Select"])
+                                    .cancel_button(0)
+                                    .default_button(0)
+                                    .modal(true)
+                                    .build();
+                                if matches!(dialog.choose_future(Some(&window)).await, Ok(1)) {
+                                    let result = crate::config_import::select(&id).await;
+                                    feedback.set_label(match result {
+                                        Ok(()) => "Profile selected. Connect when ready.",
+                                        Err(message) => message,
+                                    });
+                                    changed();
+                                    refresh(&list, &window, &feedback, changed);
+                                } else {
+                                    list.set_sensitive(true);
+                                }
+                            });
+                        });
+                    }
                     let remove = Button::with_label("Delete");
                     row.append(&remove);
                     list.append(&row);

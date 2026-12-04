@@ -87,6 +87,78 @@ fn delete(directory: &Path, profiles: &Path, id: &str) -> io::Result<u8> {
     Ok(0)
 }
 
+// Preserve the previous configuration before publishing the new one.
+// All inputs are fixed-path, root-protected files. The caller holds the
+// profile mutation lock; external systemd callers remain independent.
+fn select_profile(
+    directory: &Path,
+    profiles: &Path,
+    id: &str,
+    stopped: impl Fn() -> io::Result<bool>,
+    owner: u32,
+) -> io::Result<u8> {
+    if !profile_store::valid_id(id) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if !stopped()? {
+        return Ok(6);
+    }
+    let source = profiles.join(format!("{id}.toml"));
+    verify_selection_file(&source, owner)?;
+    let mut bytes = Vec::new();
+    File::open(&source)?
+        .take((config_bytes::MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    config_bytes::validate(&bytes)
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
+
+    let current = directory.join("client.toml");
+    match verify_selection_file(&current, owner) {
+        Ok(()) => {
+            let backup = profiles.join(format!("{}.toml", new_id()?));
+            fs::hard_link(&current, &backup)?;
+            // Make the previous profile durable before replacing it.
+            File::open(profiles)?.sync_all()?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    // Check again immediately before publishing. An external administrator
+    // can still start the unit independently; never claim a global lock.
+    if !stopped()? {
+        return Ok(6);
+    }
+    let staged = directory.join(format!(".select-{}", std::process::id()));
+    fs::hard_link(&source, &staged)?;
+    if let Err(error) = fs::rename(&staged, &current) {
+        let _ = fs::remove_file(&staged);
+        return Err(error);
+    }
+    File::open(directory)?.sync_all()?;
+    // If cleanup fails or the process is interrupted, duplicates may
+    // remain, but neither configuration is deliberately discarded.
+    fs::remove_file(&source)?;
+    File::open(profiles)?.sync_all()?;
+    Ok(0)
+}
+
+fn verify_selection_file(path: &Path, owner: u32) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o7777 != 0o600 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+fn new_id() -> io::Result<String> {
+    let id = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
+    let id = id.trim();
+    if !profile_store::valid_id(id) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(id.to_owned())
+}
+
 fn run() -> io::Result<u8> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     profile_store::verify_directory(Path::new("/etc"), false)?;
@@ -103,9 +175,12 @@ fn run() -> io::Result<u8> {
         .mode(0o600)
         .open(directory.join(".profiles.lock"))?;
     lock.lock()?;
-    if args.len() == 1 && args[0] == "delete" {
+    if args.len() == 1 && (args[0] == "delete" || args[0] == "select") {
         let mut id = String::new();
         io::stdin().lock().take(64).read_to_string(&mut id)?;
+        if args[0] == "select" {
+            return select_profile(directory, &profiles, id.trim(), service_stopped, 0);
+        }
         return delete(directory, &profiles, id.trim());
     }
     if !args.is_empty() {
@@ -121,11 +196,7 @@ fn run() -> io::Result<u8> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
-    let id = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
-    let id = id.trim();
-    if !profile_store::valid_id(id) {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
+    let id = new_id()?;
     publish_named(&profiles, &format!("{id}.toml"), &bytes, 0)?;
     Ok(3)
 }
@@ -191,6 +262,44 @@ mod tests {
         let dir = TestDirectory::new();
         assert!(publish(&dir.0, b"not toml", dir.owner()).is_err());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn selection_preserves_previous_profile() {
+        let dir = TestDirectory::new();
+        let profiles = dir.0.join("profiles");
+        fs::create_dir(&profiles).unwrap();
+        let id = "12345678-1234-1234-1234-123456789abc";
+        let original = config_bytes::EXAMPLE.as_bytes();
+        let replacement = config_bytes::EXAMPLE.replace("test", "other");
+        publish(&dir.0, original, dir.owner()).unwrap();
+        publish_named(
+            &profiles,
+            &format!("{id}.toml"),
+            replacement.as_bytes(),
+            dir.owner(),
+        )
+        .unwrap();
+        let result = select_profile(&dir.0, &profiles, id, || Ok(true), dir.owner());
+        assert_eq!(result.unwrap(), 0);
+        assert_eq!(
+            fs::read(dir.0.join("client.toml")).unwrap(),
+            replacement.as_bytes()
+        );
+        let entries: Vec<_> = fs::read_dir(&profiles).unwrap().collect();
+        assert_eq!(entries.len(), 1);
+        let backup = entries[0].as_ref().unwrap().path();
+        assert_eq!(fs::read(backup).unwrap(), original);
+    }
+
+    #[test]
+    fn selection_rejects_running_service_and_invalid_id() {
+        let dir = TestDirectory::new();
+        let id = "12345678-1234-1234-1234-123456789abc";
+        let result = select_profile(&dir.0, &dir.0, id, || Ok(false), dir.owner());
+        assert_eq!(result.unwrap(), 6);
+        let result = select_profile(&dir.0, &dir.0, "../client", || Ok(true), dir.owner());
+        assert!(result.is_err());
     }
 
     #[test]

@@ -39,11 +39,19 @@ pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
 }
 
 pub async fn delete(id: &str) -> Result<(), &'static str> {
+    change("delete", id).await
+}
+
+pub async fn select(id: &str) -> Result<(), &'static str> {
+    change("select", id).await
+}
+
+async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
     let args = [
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
         OsStr::new(HELPER),
-        OsStr::new("delete"),
+        OsStr::new(operation),
     ];
     let process = gio::Subprocess::newv(
         &args,
@@ -56,12 +64,12 @@ pub async fn delete(id: &str) -> Result<(), &'static str> {
     process
         .communicate_future(Some(&input))
         .await
-        .map_err(|_| "Deletion failed. Refresh the profile list.")?;
+        .map_err(|_| "Profile change failed. Refresh the profile list.")?;
     if process.is_successful() {
         return Ok(());
     }
     if process.has_exited() && process.exit_status() == 6 {
-        return Err("Disconnect the VPN before deleting the selected profile.");
+        return Err("Disconnect the VPN before changing the selected profile.");
     }
-    Err("Deletion cancelled or failed. Refresh the profile list.")
+    Err("Profile change cancelled or failed. Refresh the profile list.")
 }
