@@ -26,6 +26,11 @@ after functional acceptance.
 
 ## Current versions and build status
 
+- GUI 0.2.13 restores Add profile after the routing catalog request.
+  Isolated GTK testing covered reopening after closing the form without
+  saving and retrying after a catalog read failure. Fedora formatting,
+  locked checks, strict Clippy, 51 tests, release build and local RPM
+  checks passed.
 - GUI 0.2.12 adds saved routing rulesets as toggle buttons in the main
   window. While the unit is stopped, clicking an inactive ruleset
   assigns it immediately; clicking the active ruleset applies Default

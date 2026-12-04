@@ -277,6 +277,7 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
         button.set_sensitive(false);
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = crate::config_import::routing_catalog().await;
+            button.set_sensitive(true);
             match result {
                 Ok(catalog) => crate::profile_dialog::open(&window, catalog, move || {
                     changed();
