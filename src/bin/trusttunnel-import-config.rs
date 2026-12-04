@@ -141,26 +141,19 @@ fn renamed_config(bytes: &[u8], name: &str) -> io::Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
-fn rename_profile(
-    directory: &Path,
-    profiles: &Path,
-    id: &str,
-    name: &str,
-    owner: u32,
-) -> io::Result<()> {
-    update_profile(directory, profiles, id, owner, |bytes| {
-        renamed_config(bytes, name)
-    })
-}
-
 fn update_profile(
     directory: &Path,
     profiles: &Path,
     id: &str,
     owner: u32,
+    stopped: impl Fn() -> io::Result<bool>,
     transform: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
-    let path = if id == "current" {
+    let current = id == "current";
+    let path = if current {
+        if !stopped()? {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         directory.join("client.toml")
     } else if profile_store::valid_id(id) {
         profiles.join(format!("{id}.toml"))
@@ -187,6 +180,10 @@ fn update_profile(
         }
         file.write_all(&updated)?;
         file.sync_all()?;
+        // Check after staging and syncing, immediately before publishing.
+        if current && !stopped()? {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         fs::rename(&staged, &path)?;
         File::open(parent)?.sync_all()
     })();
@@ -320,16 +317,9 @@ fn run() -> io::Result<u8> {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if id == "current" && !service_stopped()? {
-            return Ok(6);
-        }
         let patch = toml::to_string(&fields).map_err(|_| io::ErrorKind::InvalidInput)?;
-        update_profile(directory, &profiles, id, 0, |bytes| {
-            let updated = profile_patch::apply(bytes, &patch)?;
-            if id == "current" && !service_stopped()? {
-                return Err(io::ErrorKind::WouldBlock.into());
-            }
-            Ok(updated)
+        update_profile(directory, &profiles, id, 0, service_stopped, |bytes| {
+            profile_patch::apply(bytes, &patch)
         })?;
         return Ok(0);
     }
@@ -340,10 +330,9 @@ fn run() -> io::Result<u8> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let (id, name) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
-        if id == "current" && !service_stopped()? {
-            return Ok(6);
-        }
-        rename_profile(directory, &profiles, id, name, 0)?;
+        update_profile(directory, &profiles, id, 0, service_stopped, |bytes| {
+            renamed_config(bytes, name)
+        })?;
         return Ok(0);
     }
     if matches!(operation, "delete" | "select") {
@@ -533,6 +522,25 @@ mod tests {
         assert_eq!(result.unwrap(), 6);
         let result = routing::select(&store, "../client", catalog, previous, || Ok(true));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn selected_edit_checks_service_after_staging_and_keeps_original_on_refusal() {
+        let dir = TestDirectory::new();
+        let original = config_bytes::EXAMPLE.as_bytes();
+        publish(&dir.0, original, dir.owner()).unwrap();
+        let staged = dir.0.join(format!(".update-{}", std::process::id()));
+        let result = update_profile(
+            &dir.0,
+            &dir.0,
+            "current",
+            dir.owner(),
+            || Ok(!staged.exists()),
+            |bytes| renamed_config(bytes, "Replacement"),
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(dir.0.join("client.toml")).unwrap(), original);
+        assert!(!staged.exists());
     }
 
     #[test]
