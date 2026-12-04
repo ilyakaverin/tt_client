@@ -119,7 +119,11 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
     let mode = choice(
         &settings,
         "VPN mode",
-        &["Keep existing", "General: VPN except listed", "Selective: only listed via VPN"],
+        &[
+            "Keep existing",
+            "General: VPN except listed",
+            "Selective: only listed via VPN",
+        ],
     );
     let help = Label::new(Some(
         "Lists: enable Replace to overwrite the entire list. Empty clears it. Use commas or new lines. Keep LAN exclusions unless intentionally changing them.",
@@ -207,7 +211,11 @@ pub fn open(parent: &Window, id: String, name: &str, on_changed: Rc<dyn Fn()>) {
         add_bool(&mut patch, "killswitch_enabled", &kill);
         add_bool(&mut patch, "change_system_dns", &system_dns);
         add_bool(&mut patch, "exclusions_tcp_early_ack_enabled", &early_ack);
-        if patch.get("included_routes").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+        if patch
+            .get("included_routes")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
             feedback.set_label("Included TUN routes must not be empty.");
             return;
         }

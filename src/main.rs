@@ -82,7 +82,11 @@ fn build_ui(app: &Application) {
     status_row.append(&dot);
     status_row.append(&status);
 
-    let core_status = Label::new(Some("Checking core…"));
+    let core_status = Label::new(Some(concat!(
+        "GUI ",
+        env!("CARGO_PKG_VERSION"),
+        " · Checking core…"
+    )));
     core_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     core_status.set_hexpand(true);
     core_status.set_xalign(0.0);
@@ -251,8 +255,8 @@ fn build_ui(app: &Application) {
     let weak_core_status = core_status.downgrade();
     let core_query = gtk::glib::MainContext::default().spawn_local(async move {
         let message = match core_package::installed_version().await {
-            Ok(version) => format!("Core {version}"),
-            Err(_) => "Core version unavailable".to_owned(),
+            Ok(version) => format!("GUI {} · Core {version}", env!("CARGO_PKG_VERSION")),
+            Err(_) => format!("GUI {} · Core unavailable", env!("CARGO_PKG_VERSION")),
         };
         if let Some(label) = weak_core_status.upgrade() {
             label.set_label(&message);

@@ -6,6 +6,24 @@ use gtk::{ApplicationWindow, Button, Label, Window};
 
 type Changed = Rc<dyn Fn()>;
 
+fn selection_notice(parent: &Window, message: &str) {
+    let label = Label::new(Some(message));
+    label.set_wrap(true);
+    label.set_margin_top(20);
+    label.set_margin_bottom(20);
+    label.set_margin_start(20);
+    label.set_margin_end(20);
+    let notice = Window::builder()
+        .title("Cannot select profile")
+        .transient_for(parent)
+        .modal(true)
+        .destroy_with_parent(true)
+        .default_width(320)
+        .child(&label)
+        .build();
+    notice.present();
+}
+
 fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
@@ -60,20 +78,39 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             let changed = changed.clone();
                             list.set_sensitive(false);
                             gtk::glib::MainContext::default().spawn_local(async move {
-                                let dialog = gtk::AlertDialog::builder()
-                                    .message("Select VPN profile?")
-                                    .detail("Disconnect first. The previous configuration is saved; the new profile may use different routing and DNS.")
-                                    .buttons(["Cancel", "Select"])
-                                    .cancel_button(0)
-                                    .default_button(0)
-                                    .modal(true)
-                                    .build();
-                                if matches!(dialog.choose_future(Some(&window)).await, Ok(1)) {
-                                    let result = crate::config_import::select(&id).await;
-                                    feedback.set_label(match result {
-                                        Ok(()) => "Profile selected. Connect when ready.",
-                                        Err(message) => message,
-                                    });
+                                use crate::state::ServiceState;
+                                match crate::systemd::current_state().await {
+                                    Ok(ServiceState::Inactive | ServiceState::Failed) => {}
+                                    Ok(
+                                        ServiceState::Starting
+                                        | ServiceState::RunningUnverified
+                                        | ServiceState::Stopping
+                                        | ServiceState::Busy,
+                                    ) => {
+                                        list.set_sensitive(true);
+                                        selection_notice(
+                                            &window,
+                                            "Disconnect the VPN before selecting another profile.",
+                                        );
+                                        return;
+                                    }
+                                    _ => {
+                                        list.set_sensitive(true);
+                                        selection_notice(
+                                            &window,
+                                            "Cannot verify that the VPN is stopped.",
+                                        );
+                                        return;
+                                    }
+                                }
+                                let result = crate::config_import::select(&id).await;
+                                feedback.set_label(match result {
+                                    Ok(()) => "Profile selected. Connect when ready.",
+                                    Err(message) => message,
+                                });
+                                changed();
+                                refresh(&list, &window, &feedback, changed);
+                            });
                                     changed();
                                     refresh(&list, &window, &feedback, changed);
                                 } else {

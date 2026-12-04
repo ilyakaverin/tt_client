@@ -10,7 +10,8 @@ fn tokens(value: &Value, allow_empty: bool) -> bool {
         (allow_empty || !items.is_empty())
             && items.iter().all(|item| {
                 item.as_str().is_some_and(|text| {
-                    !text.is_empty() && !text.chars().any(char::is_whitespace)
+                    !text.is_empty()
+                        && !text.chars().any(char::is_whitespace)
                         && !text.chars().any(char::is_control)
                 })
             })
@@ -32,9 +33,9 @@ fn cidr(text: &str) -> bool {
 
 fn routes(value: &Value, allow_empty: bool) -> bool {
     tokens(value, allow_empty)
-        && value.as_array().is_some_and(|items| {
-            items.iter().all(|item| item.as_str().is_some_and(cidr))
-        })
+        && value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| item.as_str().is_some_and(cidr)))
 }
 
 pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
@@ -72,9 +73,10 @@ pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let target = match key.as_str() {
-            "vpn_mode" | "killswitch_enabled" | "exclusions" | "exclusions_tcp_early_ack_enabled" => {
-                &mut document
-            }
+            "vpn_mode"
+            | "killswitch_enabled"
+            | "exclusions"
+            | "exclusions_tcp_early_ack_enabled" => &mut document,
             "included_routes" | "excluded_routes" | "change_system_dns" => document
                 .get_mut("listener")
                 .and_then(Value::as_table_mut)
@@ -157,21 +159,39 @@ change_system_dns = true
             .parse::<Table>()
             .unwrap();
         let before = original.parse::<Table>().unwrap();
-        assert_eq!(actual["endpoint"]["password"], before["endpoint"]["password"]);
+        assert_eq!(
+            actual["endpoint"]["password"],
+            before["endpoint"]["password"]
+        );
         assert_eq!(
             actual["listener"]["tun"]["included_routes"],
             before["listener"]["tun"]["included_routes"]
         );
         assert_eq!(actual["vpn_mode"].as_str(), Some("general"));
         assert_eq!(actual["exclusions"].as_array().unwrap().len(), 2);
-        assert_eq!(actual["endpoint"]["dns_upstreams"].as_array().unwrap().len(), 1);
-        assert_eq!(actual["listener"]["tun"]["excluded_routes"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            actual["endpoint"]["dns_upstreams"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            actual["listener"]["tun"]["excluded_routes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(actual["killswitch_enabled"].as_bool(), Some(true));
     }
 
     #[test]
     fn explicit_clear_is_distinct_from_no_change() {
-        let original = format!("exclusions = ['example.org']\n{}", crate::config_bytes::EXAMPLE);
+        let original = format!(
+            "exclusions = ['example.org']\n{}",
+            crate::config_bytes::EXAMPLE
+        );
         let bytes = apply(original.as_bytes(), "exclusions = []").unwrap();
         let actual = std::str::from_utf8(&bytes)
             .unwrap()

@@ -7,3 +7,5 @@
 - End-user installation, configuration and routine VPN controls must be possible without a terminal or manual group/session changes. Keep administrator authorization for privileged installation/configuration; routine start/stop follows ADR 0002.
 - Keep changes small and focused. Check formatting, compilation and linting (`cargo fmt --check`, `cargo check`, `cargo clippy --all-targets -- -D warnings`) when tooling is available. Report any checks that cannot be run.
 - Commit Cargo.lock after dependency resolution. Never commit VPN credentials, configuration secrets, or generated build output.
+
+- In every new-version handoff, provide the current RPM artifact or CI link, exact install and launch commands, and the installed-version check. Distinguish a pending or failed CI run from a downloadable successful build.
