@@ -6,6 +6,7 @@ use gtk::gio;
 pub struct Item {
     pub id: String,
     pub name: String,
+    pub routing_name: Option<String>,
 }
 
 pub async fn list() -> Result<Vec<Item>, &'static str> {
@@ -49,6 +50,7 @@ pub async fn list() -> Result<Vec<Item>, &'static str> {
             Ok(Item {
                 id: field("id")?,
                 name: field("name")?,
+                routing_name: field("routing_name").ok(),
             })
         })
         .collect()

@@ -116,6 +116,11 @@ fn build_ui(app: &Application) {
     profile_card.add_css_class("tt-profile-card");
     profile_card.set_hexpand(true);
     profile_card.append(&profile_name);
+    let routing_name = Label::new(None);
+    routing_name.set_xalign(0.0);
+    routing_name.set_wrap(true);
+    routing_name.set_visible(false);
+    profile_card.append(&routing_name);
     profile_card.append(&status_row);
     center.append(&profile_card);
     center.append(&button);
@@ -155,16 +160,36 @@ fn build_ui(app: &Application) {
 
     let weak_window = window.downgrade();
     let weak_profile_name = profile_name.downgrade();
+    let weak_routing_name = routing_name.downgrade();
+    let inventory_revision = Rc::new(std::cell::Cell::new(0u64));
     let profile_controls = controls.clone();
     let profile_status = status.downgrade();
     let profile_button = button.downgrade();
     let changed: Rc<dyn Fn()> = Rc::new(move || {
         let weak_label = weak_profile_name.clone();
+        let weak_routing = weak_routing_name.clone();
+        let inventory_revision = inventory_revision.clone();
+        let revision = inventory_revision.get() + 1;
+        inventory_revision.set(revision);
         let controls = profile_controls.clone();
         let status = profile_status.clone();
         let button = profile_button.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = profile_inventory::list().await;
+            if revision != inventory_revision.get() {
+                return;
+            }
+            if let Some(label) = weak_routing.upgrade() {
+                let selected = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|items| items.iter().find(|item| item.id == "current"));
+                if let Some(item) = selected {
+                    let name = item.routing_name.as_deref().unwrap_or("Unavailable");
+                    label.set_label(&format!("Routing profile · {name}"));
+                }
+                label.set_visible(selected.is_some());
+            }
             let mut current = controls.get();
             current.has_profile = result
                 .as_ref()

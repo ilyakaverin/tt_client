@@ -9,9 +9,8 @@ use trusttunnel_gui::routing::{Catalog, MAX_DOCUMENT_BYTES, valid_id};
 
 use super::{config_bytes, verify_selection_file};
 
-const CATALOG: &str = ".routing.toml";
+use super::profile_store::{ROUTING_CATALOG as CATALOG, ROUTING_PENDING as PENDING};
 const STAGING: &str = ".routing-stage";
-use super::profile_store::ROUTING_PENDING as PENDING;
 const MAX_CHANGES: usize = 4;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

@@ -24,7 +24,18 @@ after functional acceptance.
 
 ## Current versions and build status
 
-- GUI source: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
+- GUI 0.2.9 shows the selected connection's routing profile
+  in the main window and offers an editable .ru/.рф bypass template in
+  Routing profiles. Save the template before assigning it in Add or Edit.
+  It uses General mode with `*.ru` and `*.xn--p1ai`, with no IP geolocation.
+  Inventory reads the routing name under the existing shared profile lock.
+  Local Fedora 44 formatting, locked all-target check, strict Clippy,
+  all 51 tests, release build and RPM checks passed. A synthetic inventory
+  fixture verified Custom, Default and named assignment metadata.
+  Fedora desktop acceptance remains pending. Check label refresh after
+  switching, reassigning and renaming, and direct egress for both wildcard
+  rules.
+- Released GUI: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
   The GUI follows systemd's current D-Bus owner. Loss of the owner disables
   service controls. A replacement owner receives a fresh subscription and
   status read. Closing the window releases its monitor.

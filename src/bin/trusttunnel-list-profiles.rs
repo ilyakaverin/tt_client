@@ -3,17 +3,41 @@
 mod profile_store;
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 use std::process::ExitCode;
 
 use toml::{Table, Value};
+use trusttunnel_gui::routing::{Assignment, Catalog, MAX_DOCUMENT_BYTES};
 
-fn row(id: &str, name: String) -> Value {
+fn row(id: &str, name: String) -> Table {
     let mut row = Table::new();
     row.insert("id".into(), Value::String(id.into()));
     row.insert("name".into(), Value::String(name));
-    Value::Table(row)
+    row
+}
+
+fn selected_routing_name(directory: &Path) -> io::Result<String> {
+    let path = directory.join(profile_store::ROUTING_CATALOG);
+    match profile_store::verify_file(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok("Custom".into()),
+        Err(error) => return Err(error),
+    }
+    let mut text = String::new();
+    fs::File::open(path)?
+        .take(MAX_DOCUMENT_BYTES as u64 + 1)
+        .read_to_string(&mut text)?;
+    let catalog = Catalog::parse(&text).map_err(|_| io::ErrorKind::InvalidData)?;
+    match catalog.selected().map(|id| catalog.assignment(id)) {
+        None | Some(Assignment::Custom) => Ok("Custom".into()),
+        Some(Assignment::Default) => Ok("Default".into()),
+        Some(Assignment::Named(id)) => catalog
+            .rulesets()
+            .get(id)
+            .map(|ruleset| ruleset.name.clone())
+            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+    }
 }
 
 fn run() -> io::Result<()> {
@@ -34,7 +58,13 @@ fn run() -> io::Result<()> {
     }
     let mut rows = Vec::new();
     match profile_store::profile_name(&directory.join("client.toml")) {
-        Ok(name) => rows.push(row("current", name)),
+        Ok(name) => {
+            let mut current = row("current", name);
+            if let Ok(name) = selected_routing_name(directory) {
+                current.insert("routing_name".into(), name.into());
+            }
+            rows.push(Value::Table(current));
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
@@ -53,7 +83,7 @@ fn run() -> io::Result<()> {
         if rows.len() >= 128 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        rows.push(row(id, profile_store::profile_name(&path)?));
+        rows.push(Value::Table(row(id, profile_store::profile_name(&path)?)));
     }
     let mut output = Table::new();
     output.insert("profiles".into(), Value::Array(rows));

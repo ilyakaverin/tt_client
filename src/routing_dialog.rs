@@ -65,8 +65,8 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
     content.set_margin_bottom(16);
     content.set_margin_start(16);
     content.set_margin_end(16);
-    let mut ids = vec![String::new()];
-    let mut names = vec!["New routing profile"];
+    let mut ids = vec![String::new(), String::new()];
+    let mut names = vec!["New routing profile", "Preset · .ru and .рф direct"];
     for (id, ruleset) in catalog.rulesets() {
         ids.push(id.clone());
         names.push(&ruleset.name);
@@ -131,19 +131,26 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
         );
         let catalog = catalog.clone();
         let feedback = feedback.clone();
+        let preset = Ruleset {
+            name: ".ru and .рф direct".into(),
+            default_route: DefaultRoute::Vpn,
+            vpn: Vec::new(),
+            bypass: vec!["*.ru".into(), "*.xn--p1ai".into()],
+        };
         chooser.connect_selected_notify(move |field| {
             let selected = ids
                 .get(field.selected() as usize)
                 .and_then(|id| catalog.rulesets().get(id));
-            name.set_text(selected.map_or("", |rule| &rule.name));
+            let rules = selected.or_else(|| (field.selected() == 1).then_some(&preset));
+            name.set_text(rules.map_or("", |rule| &rule.name));
             mode.set_selected(u32::from(
-                selected.is_some_and(|rule| rule.default_route == DefaultRoute::Direct),
+                rules.is_some_and(|rule| rule.default_route == DefaultRoute::Direct),
             ));
             vpn.buffer()
-                .set_text(&selected.map_or_else(String::new, |rule| rule.vpn.join("\n")));
+                .set_text(&rules.map_or_else(String::new, |rule| rule.vpn.join("\n")));
             bypass
                 .buffer()
-                .set_text(&selected.map_or_else(String::new, |rule| rule.bypass.join("\n")));
+                .set_text(&rules.map_or_else(String::new, |rule| rule.bypass.join("\n")));
             if let Some(delete) = delete.upgrade() {
                 delete.set_sensitive(selected.is_some());
             }

@@ -305,10 +305,12 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
             button.set_sensitive(true);
             match result {
                 Ok(catalog) => {
+                    changed();
                     let dialog = crate::routing_dialog::open(&window, catalog);
                     let weak_window = window.downgrade();
                     let weak_feedback = feedback.downgrade();
                     dialog.connect_close_request(move |_| {
+                        changed();
                         if let (Some(list), Some(window), Some(feedback)) = (
                             weak_list.upgrade(),
                             weak_window.upgrade(),

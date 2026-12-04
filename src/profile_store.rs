@@ -5,6 +5,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 pub const DIRECTORY: &str = "/etc/trusttunnel";
+pub const ROUTING_CATALOG: &str = ".routing.toml";
 pub const ROUTING_PENDING: &str = ".routing-pending";
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
