@@ -6,17 +6,19 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## Current versions and build status
 
-- GUI source: 0.2.6. Adds named Routing profiles and assignments in
+- GUI source: 0.2.6, [cadf1e8](https://github.com/ilyakaverin/tt_client/commit/cadf1e8).
+  Adds named Routing profiles and assignments in
   Add/Edit, backed by a root-protected catalog and recoverable writes.
-  Local format, all-target check, strict Clippy, tests, release build and
-  GTK smoke checks were run on the Debian development machine.
-- Latest green GUI: 0.2.5, [Fedora build #53](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909).
-  Formatting, strict Clippy, tests, release build, and RPM checks passed.
-  Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909/artifacts/15842409360)
-  for Fedora 44 x86_64, with seven-day retention. Previous
-  [build #52](https://github.com/ilyakaverin/tt_client/actions/runs/47336097223)
-  failed with E0034 at Clippy. The Actions API confirmed the RPM upload.
-  The cloud machine received HTTP 403 when downloading the archive.
+  Local format, all-target check, strict Clippy, all 50 tests, release
+  build and GTK smoke checks passed on the Debian development machine.
+  The built helpers also passed a create, assign, select, edit and detach
+  smoke test in an isolated Fedora 44 container with a stubbed systemctl.
+- Latest green GUI: 0.2.6, [Fedora build #54](https://github.com/ilyakaverin/tt_client/actions/runs/47341913547).
+  Formatting, strict Clippy, tests, release build and RPM checks passed.
+  Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47341913547/artifacts/15846791340)
+  for Fedora 44 x86_64, with seven-day retention. The Actions API
+  confirmed the upload. The cloud machine received HTTP 403 on download.
+- Previous green GUI: [0.2.5, Fedora build #53](https://github.com/ilyakaverin/tt_client/actions/runs/47338004909).
 - Local Debian 13 x86_64 checks passed with Rust 1.94.0 and GTK 4.18.6:
   formatting, locked all-target check and strict Clippy, 43 tests,
   and the locked release build. The release GUI opened under Xvfb.
