@@ -103,12 +103,14 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                                     }
                                 }
                                 let result = crate::config_import::select(&id).await;
-                                feedback.set_label(match result {
-                                    Ok(()) => "Profile selected. Connect when ready.",
-                                    Err(message) => message,
-                                });
                                 changed();
-                                refresh(&list, &window, &feedback, changed);
+                                match result {
+                                    Ok(()) => window.close(),
+                                    Err(message) => {
+                                        feedback.set_label(message);
+                                        refresh(&list, &window, &feedback, changed);
+                                    }
+                                }
                             });
                         });
                     }
