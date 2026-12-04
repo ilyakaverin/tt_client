@@ -228,7 +228,8 @@ impl Fields {
         self.ipv6.set_active(profile.ipv6);
         self.skip_verification.set_active(profile.skip_verification);
         self.anti_dpi.set_active(profile.anti_dpi);
-        self.skip_verification.set_visible(profile.skip_verification);
+        self.skip_verification
+            .set_visible(profile.skip_verification);
         self.anti_dpi.set_visible(profile.anti_dpi);
     }
 
