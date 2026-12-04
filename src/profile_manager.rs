@@ -28,6 +28,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                 for item in items {
                     let current = item.id == "current";
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    let original_name = item.name.clone();
                     let title = if current {
                         format!("{} (Selected)", item.name)
                     } else {
@@ -97,28 +98,59 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                         };
                         let id = rename_id.clone();
                         let changed = on_renamed.clone();
-                        let editor = gtk::Dialog::builder()
+                        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                        content.set_margin_top(12);
+                        content.set_margin_bottom(12);
+                        content.set_margin_start(12);
+                        content.set_margin_end(12);
+                        let name = gtk::Entry::new();
+                        name.set_placeholder_text(Some("New profile name"));
+                        name.set_max_length(120);
+                        name.set_text(&original_name);
+                        content.append(&name);
+                        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                        buttons.set_halign(gtk::Align::End);
+                        let cancel = Button::with_label("Cancel");
+                        let save = Button::with_label("Save");
+                        buttons.append(&cancel);
+                        buttons.append(&save);
+                        content.append(&buttons);
+                        let editor = Window::builder()
                             .title("Rename VPN profile")
                             .transient_for(&window)
                             .modal(true)
                             .destroy_with_parent(true)
+                            .default_width(320)
+                            .child(&content)
                             .build();
-                        editor.add_button("Cancel", gtk::ResponseType::Cancel);
-                        editor.add_button("Save", gtk::ResponseType::Accept);
-                        let name = gtk::Entry::new();
-                        name.set_placeholder_text(Some("New profile name"));
-                        name.set_max_length(120);
-                        name.set_margin_top(12);
-                        name.set_margin_bottom(12);
-                        name.set_margin_start(12);
-                        name.set_margin_end(12);
-                        editor.content_area().append(&name);
-                        list.set_sensitive(false);
-                        gtk::glib::MainContext::default().spawn_local(async move {
-                            let response = editor.run_future().await;
-                            let new_name = name.text();
+                        let weak_editor = editor.downgrade();
+                        cancel.connect_clicked(move |_| {
+                            if let Some(editor) = weak_editor.upgrade() {
+                                editor.close();
+                            }
+                        });
+                        let weak_editor = editor.downgrade();
+                        let weak_name = name.downgrade();
+                        save.connect_clicked(move |save| {
+                            let (Some(editor), Some(name)) =
+                                (weak_editor.upgrade(), weak_name.upgrade())
+                            else {
+                                return;
+                            };
+                            let new_name = name.text().trim().to_owned();
+                            if new_name.is_empty() {
+                                name.grab_focus();
+                                return;
+                            }
+                            save.set_sensitive(false);
                             editor.close();
-                            if response == gtk::ResponseType::Accept {
+                            let id = id.clone();
+                            let changed = changed.clone();
+                            let window = window.clone();
+                            let list = list.clone();
+                            let feedback = feedback.clone();
+                            list.set_sensitive(false);
+                            gtk::glib::MainContext::default().spawn_local(async move {
                                 let result = crate::config_import::rename(&id, &new_name).await;
                                 feedback.set_label(match result {
                                     Ok(()) => "Profile renamed.",
@@ -126,10 +158,9 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                                 });
                                 changed();
                                 refresh(&list, &window, &feedback, changed);
-                            } else {
-                                list.set_sensitive(true);
-                            }
+                            });
                         });
+                        editor.present();
                     });
                     let remove = Button::with_label("Delete");
                     row.append(&remove);
