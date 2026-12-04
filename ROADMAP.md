@@ -108,12 +108,10 @@ design, verification, an update policy and user consent.
    installed GUI/core RPM versions, SELinux mode, effective unit path,
    and service state. Start with the read-only commands in
    [Resume P2](PROJECT_STATUS.md#resume-p2) while the VPN is active.
-2. [ ] **Verify the RPM upgrade.** Make a protected backup of the
-   configuration, then install the latest verified GUI RPM and launch
-   it from the GNOME application menu. Confirm that VPN profiles,
-   Routing profile assignments, the selected profile, and local systemd
-   overrides survive the upgrade. Repeat on a clean Fedora install when
-   a disposable environment is available.
+2. [x] **Verify the RPM upgrade on the existing Fedora PC.** Confirmed
+   the selected VPN and routing assignment survived the 0.2.13 upgrade
+   and Add profile can reopen after cancellation. The local unit path
+   remained in use. A clean Fedora install remains to be tested.
 3. [ ] **Verify controls and authorization.** Use a disposable VPN
    profile for start/stop, fast repeated clicks, close/reopen, failure
    and retry. Check save/edit/select/delete, cancellation, and refusal

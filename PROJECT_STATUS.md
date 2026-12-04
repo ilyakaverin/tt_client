@@ -7,11 +7,15 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
-The available desktop is the maintainer's local Fedora PC. The latest
-read-only baseline found GUI 0.2.12-1.fc44 and core 1.3.0-1.fc44,
-SELinux Enforcing, and an active, loaded unit from
-`/etc/systemd/system/trusttunnel.service`. The next step is a protected
-configuration backup and the GUI-only 0.2.13 upgrade. The
+The available desktop is the maintainer's local Fedora PC. It now runs
+GUI 0.2.13-1.fc44 and core 1.3.0-1.fc44 with SELinux Enforcing.
+The loaded unit remains active at
+`/etc/systemd/system/trusttunnel.service`. The maintainer confirmed the
+post-upgrade check for selected connection, routing assignment and
+reopening Add profile after closing it without saving. A clean-install
+check is pending. Continue with controls and authorization using a
+disposable profile in an isolated environment or an agreed interruption
+window. The
 following read-only checks can refresh that baseline:
 
 ```bash
@@ -20,10 +24,7 @@ getenforce
 systemctl show trusttunnel.service -p FragmentPath -p LoadState -p ActiveState
 ```
 
-Use the result to choose the upgrade and desktop acceptance steps.
-Schedule an interruption window or use an isolated environment for
-tests that change tunnel state, routes, DNS, or connectivity. Start P3
-after functional acceptance.
+Start P3 after functional acceptance.
 
 ## Current versions and build status
 
