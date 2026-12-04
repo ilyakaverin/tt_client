@@ -178,7 +178,7 @@ fn add_choice(patch: &mut Table, key: &str, field: &gtk::DropDown, values: &[&st
     }
 }
 
-fn load_certificate(path: &std::path::Path) -> std::io::Result<String> {
+pub(crate) fn load_certificate(path: &std::path::Path) -> std::io::Result<String> {
     let metadata = std::fs::metadata(path)?;
     if !metadata.is_file() || metadata.len() > 64 * 1024 {
         return Err(std::io::ErrorKind::InvalidInput.into());
