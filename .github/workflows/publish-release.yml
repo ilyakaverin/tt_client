@@ -1,0 +1,54 @@
+name: Publish tt_client release
+
+on:
+  push:
+    tags: ['v0.2.15']
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      CORE_RUN: '47334205375'
+      CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
+      CORE_SHA256: e7d1509f2685aedc6fb1a50f7eddffa476ee8ff16bc48cd3348bfa5299a11348
+      GUI_RPM: trusttunnel-gui-0.2.15-1.fc44.x86_64.rpm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the verified Fedora RPMs
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          gui_run=$(gh api "repos/$GH_REPO/actions/workflows/fedora.yml/runs?head_sha=$commit&branch=main&event=push&status=success" \
+            --jq ".workflow_runs | map(select(.head_sha == \"$commit\" and .conclusion == \"success\")) | first | .id // empty")
+          test -n "$gui_run"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$CORE_RUN" --jq .conclusion)" = success
+          gh run download "$gui_run" --name experimental-gui-rpm-x86_64 --dir release
+          gh run download "$CORE_RUN" --name experimental-core-rpm-x86_64 --dir release
+          cd release
+          printf '%s  %s\n' "$CORE_SHA256" "$CORE_RPM" | sha256sum -c
+          sha256sum "$GUI_RPM" "$CORE_RPM" > SHA256SUMS
+      - name: Sign release checksum provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: release/SHA256SUMS
+      - name: Publish the prerelease
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS \
+            --verify-tag --draft --prerelease \
+            --title "tt_client 0.2.15" --notes-file docs/release-0.2.15.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false

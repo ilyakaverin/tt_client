@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'LICENSE'
+      - 'THIRD_PARTY_LICENSES'
       - '.cargo/**'
       - 'build.rs'
       - 'rustfmt.toml'
@@ -22,6 +24,8 @@ on:
       - 'src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'LICENSE'
+      - 'THIRD_PARTY_LICENSES'
       - '.cargo/**'
       - 'build.rs'
       - 'rustfmt.toml'
@@ -98,7 +102,7 @@ jobs:
       - name: Build experimental GUI RPM
         run: |
           version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
-          test "$version" = 0.2.14
+          test "$version" = 0.2.15
           useradd --create-home rpm-builder
           runuser -u rpm-builder -- mkdir -p /home/rpm-builder/rpmbuild/SOURCES
           stage=$(mktemp -d)
@@ -107,6 +111,7 @@ jobs:
           install -m 0755 target/release/trusttunnel-gui "$bundle/trusttunnel-gui"
           install -m 0755 target/release/trusttunnel-import-config "$bundle/trusttunnel-import-config"
           install -m 0755 target/release/trusttunnel-list-profiles "$bundle/trusttunnel-list-profiles"
+          cp LICENSE THIRD_PARTY_LICENSES "$bundle/"
           cp -r packaging/desktop packaging/systemd packaging/polkit "$bundle/packaging/"
           tar -czf /home/rpm-builder/rpmbuild/SOURCES/trusttunnel-gui-$version.tar.gz -C "$stage" "trusttunnel-gui-$version"
           chmod 0644 /home/rpm-builder/rpmbuild/SOURCES/trusttunnel-gui-$version.tar.gz

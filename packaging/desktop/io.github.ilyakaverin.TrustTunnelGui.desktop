@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=TrustTunnel
+Name=tt_client
 Comment=Manage the TrustTunnel VPN connection
 Exec=trusttunnel-gui
 Icon=io.github.ilyakaverin.TrustTunnelGui

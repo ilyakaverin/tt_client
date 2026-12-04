@@ -152,9 +152,12 @@ design, verification, an update policy and user consent.
   GUI-only updates.
 - [x] Verify a local RPM downgrade from GUI 0.2.14 to 0.2.13 and update
   back in an isolated Fedora root with the same core.
-- [ ] Decide the GUI license and distribution scope before publishing
-  signed packages. Validate graphical installation and independent core
-  updates. Keep installation free of automatic VPN starts.
+- [x] Choose Apache-2.0 for the original GUI and include upstream and
+  dependency license notices with the public prerelease packages.
+- [ ] Publish the first GitHub prerelease with GUI, separate core and
+  verified checksums. RPM signing and a DNF repository remain separate.
+- [ ] Validate graphical installation and independent core updates.
+  Keep installation free of automatic VPN starts.
 - [ ] Review CI action version warnings, actual Cargo cache savings,
   artifact retention and dependency update policy. No billing changes
   without approval.

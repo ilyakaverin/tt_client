@@ -32,6 +32,12 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.15 renames the main window and launcher to tt_client.
+  The project uses Apache-2.0 and the GUI RPM includes the license and
+  bundled Rust notices. The public prerelease workflow uses a successful
+  same-commit Fedora GUI build and the independently verified core 1.3.0
+  RPM. It attests release checksums. RPM signing and a DNF repository are
+  separate distribution work.
 - GUI 0.2.14 shows the selected VPN and service state above a clickable
   list of VPN profiles. Clicking another profile runs stop, guarded
   selection and start in sequence. Clicking the running profile stops

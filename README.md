@@ -1,4 +1,4 @@
-# TrustTunnel GUI
+# tt_client
 
 Independent native GTK4/Rust desktop client for the official TrustTunnel
 VPN core, targeting Fedora 44 x86_64 (GNOME/Wayland). Development preview,
@@ -54,7 +54,7 @@ Download and unpack the needed ZIP artifacts into the same directory.
 ### First installation
 
 Install both packages together so DNF can resolve the GUI dependency on
-the core. Launch **TrustTunnel** from the application menu as your desktop
+the core. Launch **tt_client** from the application menu as your desktop
 user.
 
 ```bash
@@ -109,3 +109,10 @@ top -p "$pid"
 Record idle stopped/running results, actual versions and test conditions.
 A successful CI build or active systemd unit is not evidence of a live
 VPN or correct split routing.
+
+## License
+
+The original tt_client code is licensed under [Apache-2.0](LICENSE).
+See [third-party license notices](THIRD_PARTY_LICENSES) for bundled Rust
+dependencies. The app is an independent GUI for TrustTunnel. The separate
+core RPM preserves upstream licensing and executable provenance.

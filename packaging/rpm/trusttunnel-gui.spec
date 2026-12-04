@@ -1,11 +1,10 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.2.14
+Version:        0.2.15
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
-# Distribution licensing must be decided before public release.
-License:        LicenseRef-Not-Declared
+License:        Apache-2.0 AND MIT AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception)
 URL:            https://github.com/ilyakaverin/tt_client
 Source0:        %{name}-%{version}.tar.gz
 ExclusiveArch:  x86_64
@@ -65,6 +64,7 @@ if [ ! -e /etc/systemd/system/trusttunnel.service ] && \
 fi
 
 %files
+%license LICENSE THIRD_PARTY_LICENSES
 %{_bindir}/trusttunnel-gui
 %{_libexecdir}/trusttunnel-import-config
 %{_libexecdir}/trusttunnel-list-profiles

@@ -17,6 +17,7 @@ use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, Button, Label};
 use state::{Operation, ServiceState};
 
+const APP_NAME: &str = "tt_client";
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
 
 struct ConnectionView {
@@ -219,6 +220,7 @@ async fn verify_selected(expected: &str) -> Result<(), &'static str> {
 }
 
 fn main() -> gtk::glib::ExitCode {
+    gtk::glib::set_application_name(APP_NAME);
     let app = Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| {
         if let Some(display) = gtk::gdk::Display::default() {
@@ -316,14 +318,14 @@ fn build_ui(app: &Application) {
     content.append(&center);
     content.append(&footer);
 
-    let title = Label::new(Some("TrustTunnel"));
+    let title = Label::new(Some(APP_NAME));
     title.add_css_class("tt-title");
     let header = gtk::HeaderBar::new();
     header.set_title_widget(Some(&title));
 
     let window = ApplicationWindow::builder()
         .application(app)
-        .title("TrustTunnel")
+        .title(APP_NAME)
         .default_width(360)
         .default_height(440)
         .child(&content)
