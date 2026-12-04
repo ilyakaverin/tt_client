@@ -8,8 +8,8 @@ pub fn validate(bytes: &[u8]) -> Result<(), &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("Configuration exceeds the 4 MiB limit.");
     }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| "Configuration must contain valid UTF-8 text.")?;
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| "Configuration must contain valid UTF-8 text.")?;
     if text.trim().is_empty() || bytes.contains(&0) {
         return Err("Configuration must be non-empty text without NUL bytes.");
     }
@@ -95,7 +95,10 @@ mod tests {
 
     #[test]
     fn rejects_invalid_toml_and_unrelated_documents() {
-        assert_eq!(validate(b"not a TOML document"), Err("Invalid TOML syntax."));
+        assert_eq!(
+            validate(b"not a TOML document"),
+            Err("Invalid TOML syntax.")
+        );
         assert!(validate(b"x = 1\nx = 2").is_err());
         assert!(validate(b"[other]\nvalue = 123").is_err());
         assert!(validate(b"[endpoint]\n").is_err());
