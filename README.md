@@ -80,6 +80,22 @@ starting and enabling the VPN to the user. The CI RPMs are unsigned
 development packages. Keep an older working GUI RPM if you need the
 option to return to that version.
 
+### Return to GUI 0.2.13
+
+Use the [previous GUI RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47421434128/artifacts/15889865555).
+The tested rollback is from GUI 0.2.14 to 0.2.13 with core 1.3.0.
+Close the GUI first. After the transaction, reopen it and check the
+selected VPN and its routing rules.
+
+```bash
+pkill -x trusttunnel-gui || true
+sudo dnf downgrade ./trusttunnel-gui-0.2.13-1.fc44.x86_64.rpm
+rpm -q trusttunnel-gui trusttunnel-core
+/usr/bin/trusttunnel-gui
+```
+
+To return to 0.2.14, follow the GUI update steps above with that RPM.
+
 ## Resource measurements
 
 On the running release GUI, use the ordinary desktop account:

@@ -150,9 +150,11 @@ design, verification, an update policy and user consent.
 
 - [x] Document the verified Fedora packages, first installation and
   GUI-only updates.
+- [x] Verify a local RPM downgrade from GUI 0.2.14 to 0.2.13 and update
+  back in an isolated Fedora root with the same core.
 - [ ] Decide the GUI license and distribution scope before publishing
-  signed packages. Validate graphical installation, independent core
-  updates and rollback. Keep installation free of automatic VPN starts.
+  signed packages. Validate graphical installation and independent core
+  updates. Keep installation free of automatic VPN starts.
 - [ ] Review CI action version warnings, actual Cargo cache savings,
   artifact retention and dependency update policy. No billing changes
   without approval.

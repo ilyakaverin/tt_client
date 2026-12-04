@@ -289,6 +289,16 @@ deletion on synthetic data. The helper run used a stub systemctl.
 GNOME application-menu launch, real active-seat Polkit authorization,
 and SELinux behavior under a booted clean Fedora desktop remain open.
 
+### GUI rollback in the isolated Fedora root
+
+DNF downgraded GUI 0.2.14 to 0.2.13 from the successful CI RPM, then
+updated it back to 0.2.14. Before and after both transactions, file
+hashes, permissions and owners matched for the selected and saved VPN
+profiles, the shared routing catalog and assignments, the synthetic
+local unit and its drop-in. Core remained at 1.3.0, the VPN unit remained
+disabled, and both GUI versions could list the profiles. No booted
+desktop or working VPN participated in the rollback.
+
 ## P2 isolated Fedora traffic verification
 
 On 2026-12-05, the installed Fedora 44 core 1.3.0 and upstream
