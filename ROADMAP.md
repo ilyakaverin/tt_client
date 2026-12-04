@@ -111,7 +111,9 @@ design, verification, an update policy and user consent.
 2. [x] **Verify the RPM upgrade on the existing Fedora PC.** Confirmed
    the selected VPN and routing assignment survived the 0.2.13 upgrade
    and Add profile can reopen after cancellation. The local unit path
-   remained in use. A clean Fedora install remains to be tested.
+   remained in use. CI RPMs also installed into an empty Fedora 44 DNF
+   root and the installed GUI launched as an unprivileged user with a
+   private GTK display. A booted clean GNOME session remains to be tested.
 3. [ ] **Verify controls and authorization.** Use a disposable VPN
    profile for start/stop, fast repeated clicks, close/reopen, failure
    and retry. Check save/edit/select/delete, cancellation, and refusal
@@ -137,8 +139,8 @@ design, verification, an update policy and user consent.
    of TUN DNS. It also reproduced parallel direct and tunneled DNS
    requests with competing catch-all routing domains. Removing only the
    competing catch-all stopped duplicate general queries in the fixture
-   and kept specific split-DNS routes. Host policy and integration
-   remain open. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
+   and kept specific split-DNS routes. Combined VPN DNS is deferred
+   to the follow-up below. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
 5. [ ] **Measure and record.** On Fedora GNOME/Wayland, measure idle CPU,
    RSS/PSS, and thread count for the release GUI with the service stopped
    and running. Record package versions, conditions, passed checks,
@@ -155,3 +157,12 @@ design, verification, an update policy and user consent.
   without approval.
 - [ ] Only then review visual polish, accessibility and usability
   with maintainer-approved design. No new GUI framework.
+
+## Deferred TODOs
+
+- [ ] Verify TrustTunnel and WireGuard coexistence when both advertise
+  the same systemd-resolved catch-all domain (`~.`). Decide whether
+  upstream can support an explicit DNS ownership policy. Cover
+  split-DNS preservation and restoration across stop and failure.
+  Preserve other VPN links and their administrator-managed DNS
+  settings. This does not block single-TrustTunnel desktop acceptance.

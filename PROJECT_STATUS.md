@@ -12,8 +12,9 @@ GUI 0.2.14-1.fc44 and core 1.3.0-1.fc44 with SELinux Enforcing.
 The loaded unit remains active at
 `/etc/systemd/system/trusttunnel.service`. The maintainer confirmed the
 post-upgrade check for selected connection, routing assignment and
-reopening Add profile after closing it without saving. A clean-install
-check is pending. Continue with controls and authorization using a
+reopening Add profile after closing it without saving. A clean RPM
+install passed in an isolated Fedora root. Continue with controls and
+authorization on a booted desktop using a
 disposable profile in an isolated environment or an agreed interruption
 window. The
 following read-only checks can refresh that baseline:
@@ -267,6 +268,24 @@ and rpm -q to diagnose without exposing config contents.
   Repeat resource measurements on Fedora GNOME/Wayland with the real
   service. The fixture measures the GUI in isolation from the VPN core.
 
+## P2 clean Fedora RPM installation
+
+The GUI 0.2.14 and core 1.3.0 CI RPMs installed together into an empty
+Fedora 44 DNF installroot in a private mount namespace. RPM verification
+passed for both packages. The unit was disabled, the configuration
+directories had mode 0700 and there was no client configuration.
+The transaction reported catalog and mount warnings from systemd
+scriptlets in the nonbooted root. It completed successfully. The two
+private CI RPMs are unsigned.
+
+The installed GTK application started as UID 1000 with a private
+Broadway display and session bus. The installed helpers passed first
+save, additional save, refusal to select while the service was marked
+active, selection, reading a snapshot without the password, editing and
+deletion on synthetic data. The helper run used a stub systemctl.
+GNOME application-menu launch, real active-seat Polkit authorization,
+and SELinux behavior under a booted clean Fedora desktop remain open.
+
 ## P2 isolated Fedora traffic verification
 
 On 2026-12-05, the installed Fedora 44 core 1.3.0 and upstream
@@ -314,8 +333,8 @@ and host routing were outside the fixture.
   suffix and more specific routing domain. A query for that specific
   domain still used the original link. The fixture restored the exact
   domain list after stopping the client. The host's links were not
-  modified. Any permanent fix must account for other VPNs and
-  administrator-managed split DNS.
+  modified. Combined VPN DNS is a [deferred TODO](ROADMAP.md#deferred-todos)
+  outside single-TrustTunnel desktop acceptance.
 - Controlled failures on a disposable desktop and full
   Polkit/SELinux acceptance remain open.
 
