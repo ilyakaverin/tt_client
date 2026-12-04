@@ -94,6 +94,10 @@ verification, update policy and user consent; no invented ru preset.
 
 ## P2 — desktop networking and reliability acceptance
 
+- [x] Exercise GTK lifecycle on an isolated systemd D-Bus fixture and
+  collect release GUI idle measurements. Check the scoped Polkit rule
+  and reproduce a service start between edit staging and publication.
+  See [P2 local verification](PROJECT_STATUS.md#p2-local-verification).
 - [ ] Follow docs/acceptance-0.2.0.md, with newer UI and policy changes.
   Use two controlled egress targets and known baseline IPs. Verify
   both routing modes, IPv4/IPv6, DNS resolution/leaks, LAN exemptions,

@@ -6,14 +6,23 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## Current versions and build status
 
-- GUI source: 0.2.6, [cadf1e8](https://github.com/ilyakaverin/tt_client/commit/cadf1e8).
+- GUI source: 0.2.7, [86e111b](https://github.com/ilyakaverin/tt_client/commit/86e111b).
+  Selected-profile edits and renames recheck the service after syncing
+  the staged file, immediately before replacing `client.toml`.
+  Local formatting, all-target check, strict Clippy, all 51 tests and
+  release build passed.
+- Latest green GUI: 0.2.7, [Fedora build #55](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668).
+  Formatting, strict Clippy, tests, release build and RPM checks passed.
+  Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668/artifacts/15847366780).
+  The Actions API confirmed the upload. Cloud artifact download returned HTTP 403.
+- GUI 0.2.6, [cadf1e8](https://github.com/ilyakaverin/tt_client/commit/cadf1e8).
   Adds named Routing profiles and assignments in
   Add/Edit, backed by a root-protected catalog and recoverable writes.
   Local format, all-target check, strict Clippy, all 50 tests, release
   build and GTK smoke checks passed on the Debian development machine.
   The built helpers also passed a create, assign, select, edit and detach
   smoke test in an isolated Fedora 44 container with a stubbed systemctl.
-- Latest green GUI: 0.2.6, [Fedora build #54](https://github.com/ilyakaverin/tt_client/actions/runs/47341913547).
+- Previous green GUI: 0.2.6, [Fedora build #54](https://github.com/ilyakaverin/tt_client/actions/runs/47341913547).
   Formatting, strict Clippy, tests, release build and RPM checks passed.
   Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47341913547/artifacts/15846791340)
   for Fedora 44 x86_64, with seven-day retention. The Actions API
@@ -128,13 +137,40 @@ and rpm -q to diagnose without exposing config contents.
   changed file stops recovery and requires administrator inspection.
   External systemd starts and administrator file edits are outside this lock.
 
+## P2 local verification
+
+- On a private D-Bus fixture with GTK under Xvfb, the window handled
+  start, stop, repeated clicks, a failed job, retry and close/reopen.
+  An active service presented `Service running · VPN unverified`.
+- In a disposable Fedora 44 container with a stubbed systemctl, the
+  0.2.7 release helper refused both edit and rename when the service
+  became active after staging. The selected config's checksum stayed
+  the same and the staged file was removed. Editing a saved profile
+  succeeded while the selected service was active. The independent systemd
+  start race between the last check and rename is still possible.
+- 160 synthetic action/subject combinations matched the Polkit rule
+  and nine unique executable/argument bindings matched the XML policy.
+- Debian 13, Xvfb, Cairo renderer, release 0.2.7, 12 seconds per state
+  with a private D-Bus service fixture and `/proc` counters. Both samples
+  recorded zero CPU ticks and zero status queries after settling.
+
+  | Simulated unit state | RSS (KiB) | PSS (KiB) | Threads |
+  |---|---:|---:|---:|
+  | Inactive | 67,300 | 55,589 | 19 |
+  | Active | 67,140 | 55,411 | 16 |
+
+  Repeat resource measurements on Fedora GNOME/Wayland with the real
+  service. The fixture measures the GUI in isolation from the VPN core.
+
 ## Verification gaps and known limitations
 
 The green build proves only code checks/tests and RPM generation.
 No full clean Fedora desktop acceptance has been completed. Verify
 passwordless actions and denial/cancellation, actual config preservation,
 routing, DNS, IPv4/IPv6, kill switch and loss/recovery. Use disposable
-test profiles, retain a protected backup of working config. PEM feature
+test profiles, retain a protected backup of working config. The cloud
+checkout has no Fedora GNOME lab with a TUN device and controlled
+TrustTunnel endpoint for these checks. PEM feature
 stays but the maintainer deferred its desktop test. Previous manual
 observations include a working tunnel and GUI idle CPU near 0%, PSS
 about 20 MiB on an older release; remeasure, do not treat as a current
