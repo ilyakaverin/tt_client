@@ -122,13 +122,14 @@ mod tests {
         publish(&dir.0, config_bytes::EXAMPLE.as_bytes(), dir.owner()).unwrap();
         let file = dir.0.join("client.toml");
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+        let replacement = config_bytes::EXAMPLE.replace("test", "other");
         assert_eq!(
-            publish(&dir.0, config_bytes::EXAMPLE.replace("password = \"test\"", "password = \"other\"").as_bytes(), dir.owner())
+            publish(&dir.0, replacement.as_bytes(), dir.owner())
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::AlreadyExists
         );
-        assert_eq!(fs::read(file).unwrap(), b"[endpoint]\n");
+        assert_eq!(fs::read(file).unwrap(), config_bytes::EXAMPLE.as_bytes());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
     }
 

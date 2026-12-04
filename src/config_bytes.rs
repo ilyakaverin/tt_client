@@ -14,9 +14,7 @@ pub fn validate(bytes: &[u8]) -> Result<(), &'static str> {
         return Err("Configuration must be non-empty text without NUL bytes.");
     }
     // Never expose parser diagnostics: they can include credentials.
-    let document = text
-        .parse::<Table>()
-        .map_err(|_| "Invalid TOML syntax.")?;
+    let document = text.parse::<Table>().map_err(|_| "Invalid TOML syntax.")?;
     let endpoint = document
         .get("endpoint")
         .and_then(Value::as_table)
@@ -106,7 +104,10 @@ mod tests {
     #[test]
     fn accepts_basic_client_configuration() {
         assert!(validate(EXAMPLE.as_bytes()).is_ok());
-        let socks = EXAMPLE.replace("[listener.tun]", "[listener.socks]\naddress = '127.0.0.1:1080'");
+        let socks = EXAMPLE.replace(
+            "[listener.tun]",
+            "[listener.socks]\naddress = '127.0.0.1:1080'",
+        );
         assert!(validate(socks.as_bytes()).is_ok());
     }
 
@@ -117,9 +118,15 @@ mod tests {
             ("addresses = [\"192.0.2.1:443\"]", "addresses = []"),
             ("username = \"test\"", "username = true"),
             ("password = \"test\"", ""),
-            ("upstream_protocol = \"http2\"", "upstream_protocol = \"unknown\""),
+            (
+                "upstream_protocol = \"http2\"",
+                "upstream_protocol = \"unknown\"",
+            ),
             ("[listener.tun]", ""),
-            ("[listener.tun]", "[listener.tun]\n[listener.socks]\naddress = '127.0.0.1:1080'"),
+            (
+                "[listener.tun]",
+                "[listener.tun]\n[listener.socks]\naddress = '127.0.0.1:1080'",
+            ),
             ("[listener.tun]", "[listener.tun]\nuse_existing = true"),
         ] {
             assert!(validate(EXAMPLE.replace(original, replacement).as_bytes()).is_err());
