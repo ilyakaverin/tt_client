@@ -4,6 +4,24 @@ Snapshot: 2026-12-04. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
+## Resume P2
+
+Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
+The available desktop is the maintainer's local Fedora PC. The baseline
+remains pending. Run these checks as the desktop user while the VPN is
+in its current state:
+
+```bash
+rpm -q trusttunnel-gui trusttunnel-core
+getenforce
+systemctl show trusttunnel.service -p FragmentPath -p LoadState -p ActiveState
+```
+
+Use the result to choose the upgrade and desktop acceptance steps.
+Schedule an interruption window or use an isolated environment for
+tests that change tunnel state, routes, DNS, or connectivity. Start P3
+after functional acceptance.
+
 ## Current versions and build status
 
 - GUI source: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
@@ -46,11 +64,6 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
   and successive static links with and without both authentication values.
 - Official core 1.3.0-1.fc44.x86_64, [Core RPM #19](https://github.com/ilyakaverin/tt_client/actions/runs/47334205375)
   successful. Independent update; do not rebuild for GUI changes.
-- To start desktop acceptance on an existing Fedora installation, record
-  `rpm -q trusttunnel-gui trusttunnel-core`, `getenforce` and
-  `systemctl show trusttunnel.service -p FragmentPath -p LoadState -p ActiveState`.
-  These read-only checks identify the installed packages, SELinux mode,
-  and effective unit path before any disruptive scenario.
 
 ## Implemented architecture and files
 

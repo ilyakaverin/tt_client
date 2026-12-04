@@ -100,21 +100,40 @@ verification, update policy and user consent; no invented ru preset.
   collect release GUI idle measurements. Check the scoped Polkit rule
   and reproduce a service start between edit staging and publication.
   See [P2 local verification](PROJECT_STATUS.md#p2-local-verification).
-- [ ] Follow docs/acceptance-0.2.0.md, with newer UI and policy changes.
-  Use two controlled egress targets and known baseline IPs. Verify
-  both routing modes, IPv4/IPv6, DNS resolution/leaks, LAN exemptions,
-  invalid route rejection, kill-switch behavior and graceful recovery.
-- [ ] Verify normal start/stop, fast repeated clicks, GUI close/reopen,
-  failure and recovery. Resolve external systemd race/transaction
-  recovery where practical without a new persistent daemon.
-- [ ] Validate narrow helper boundaries and real Polkit/SELinux behavior
-  on clean Fedora and existing install. Test RPM upgrade and preserve
-  local overrides and root-protected config.
-- [ ] Measure idle CPU, RSS/PSS and threads of release GUI (stopped
-  and running); investigate any regression. No polling or silent
-  third-party connectivity probes.
-- [ ] Investigate reliable live endpoint state per ADR 0005; keep
-  RunningUnverified until evidence supports stronger status.
+
+### Fedora desktop acceptance order
+
+1. [ ] **Record the baseline.** On the existing Fedora PC, collect the
+   installed GUI/core RPM versions, SELinux mode, effective unit path,
+   and service state. Start with the read-only commands in
+   [Resume P2](PROJECT_STATUS.md#resume-p2) while the VPN is active.
+2. [ ] **Verify the RPM upgrade.** Make a protected backup of the
+   configuration, then install the latest verified GUI RPM and launch
+   it from the GNOME application menu. Confirm that VPN profiles,
+   Routing profile assignments, the selected profile, and local systemd
+   overrides survive the upgrade. Repeat on a clean Fedora install when
+   a disposable environment is available.
+3. [ ] **Verify controls and authorization.** Use a disposable VPN
+   profile for start/stop, fast repeated clicks, close/reopen, failure
+   and retry. Check save/edit/select/delete, cancellation, and refusal
+   to edit or switch the selected profile while its service is running.
+   Exercise Polkit with permitted and disallowed subjects and check
+   SELinux with enforcing mode enabled. Review external systemd races
+   and interrupted writes using the observed behavior.
+4. [ ] **Verify actual traffic.** Use an isolated Fedora environment or
+   agree on an interruption window before changing the live tunnel.
+   Use two controlled egress targets and known baseline IP addresses.
+   Check General and Selective modes, IPv4/IPv6, DNS resolution and
+   leaks, LAN exclusions, invalid CIDR rejection, kill switch during
+   controlled failure, and recovery of routes and DNS on stop. Follow
+   [Fedora acceptance](docs/acceptance-0.2.0.md) with the current UI and
+   policy. Follow [ADR 0005](docs/adr/0005-tunnel-readiness.md) for
+   endpoint evidence and retain `RunningUnverified` until live readiness
+   can be established.
+5. [ ] **Measure and record.** On Fedora GNOME/Wayland, measure idle CPU,
+   RSS/PSS, and thread count for the release GUI with the service stopped
+   and running. Record package versions, conditions, passed checks,
+   defects, and blocked checks in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## P3 — packaging and polish (after functional acceptance)
 
