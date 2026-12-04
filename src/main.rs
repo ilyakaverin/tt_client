@@ -1,7 +1,8 @@
 mod config_bytes;
 mod config_import;
 mod core_package;
-mod endpoint_evidence;
+mod profile;
+mod profile_dialog;
 mod state;
 mod systemd;
 
@@ -100,16 +101,9 @@ fn build_ui(app: &Application) {
     center.append(&button);
     center.append(&feedback);
 
-    let check = Button::with_label("Check connection");
-    check.set_halign(gtk::Align::Center);
-    check.set_tooltip_text(Some(
-        "Inspect the current core invocation (not a live health check)",
-    ));
-    center.append(&check);
-
     let settings = Button::from_icon_name("emblem-system-symbolic");
     settings.add_css_class("tt-settings");
-    settings.set_tooltip_text(Some("Import configuration (first setup)"));
+    settings.set_tooltip_text(Some("Add VPN profile"));
     settings.set_sensitive(std::path::Path::new(config_import::HELPER).is_file());
 
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -140,41 +134,10 @@ fn build_ui(app: &Application) {
     window.set_titlebar(Some(&header));
 
     let weak_window = window.downgrade();
-    check.connect_clicked(move |check| {
-        let Some(window) = weak_window.upgrade() else {
-            return;
-        };
-        check.set_sensitive(false);
-        let weak_check = check.downgrade();
-        let weak_window = window.downgrade();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            let message = endpoint_evidence::check().await;
-            if let Some(window) = weak_window.upgrade() {
-                gtk::AlertDialog::builder()
-                    .message(message)
-                    .modal(true)
-                    .build()
-                    .show(Some(&window));
-            }
-            if let Some(check) = weak_check.upgrade() {
-                check.set_sensitive(true);
-            }
-        });
-    });
-
-    let weak_window = window.downgrade();
-    settings.connect_clicked(move |settings| {
-        let Some(window) = weak_window.upgrade() else {
-            return;
-        };
-        settings.set_sensitive(false);
-        let weak_settings = settings.downgrade();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            config_import::choose_and_import(&window).await;
-            if let Some(settings) = weak_settings.upgrade() {
-                settings.set_sensitive(true);
-            }
-        });
+    settings.connect_clicked(move |_| {
+        if let Some(window) = weak_window.upgrade() {
+            profile_dialog::open(&window);
+        }
     });
 
     {

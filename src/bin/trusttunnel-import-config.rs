@@ -1,4 +1,4 @@
-//! One-shot, administrator-authorized first configuration import.
+//! One-shot, administrator-authorized profile creation.
 //! No user-selected privileged paths, subprocesses, or network operations.
 
 #[path = "../config_bytes.rs"]
@@ -28,10 +28,14 @@ fn verify_directory(path: &Path, private: bool) -> io::Result<()> {
 }
 
 fn publish(directory: &Path, bytes: &[u8], owner: u32) -> io::Result<()> {
+    publish_named(directory, "client.toml", bytes, owner)
+}
+
+fn publish_named(directory: &Path, name: &str, bytes: &[u8], owner: u32) -> io::Result<()> {
     config_bytes::validate(bytes)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
     let temporary = directory.join(format!(".import-{}", std::process::id()));
-    let destination = directory.join("client.toml");
+    let destination = directory.join(name);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -58,7 +62,7 @@ fn publish(directory: &Path, bytes: &[u8], owner: u32) -> io::Result<()> {
     File::open(directory)?.sync_all()
 }
 
-fn run() -> io::Result<()> {
+fn run() -> io::Result<u8> {
     if std::env::args_os().len() != 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -73,13 +77,26 @@ fn run() -> io::Result<()> {
         .lock()
         .take((config_bytes::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
-    publish(directory, &bytes, 0)
+    let profiles = directory.join("profiles");
+    verify_directory(&profiles, true)?;
+    let id = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
+    let id = id.trim();
+    if id.len() != 36 || !id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid profile ID"));
+    }
+    publish_named(&profiles, &format!("{id}.toml"), &bytes, 0)?;
+    // A first profile also provisions the existing service's configuration.
+    // Never replace it, and keep the profile and active config separate files.
+    match publish(directory, &bytes, 0) {
+        Ok(()) => Ok(0),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(3),
+        Err(_) => Ok(5),
+    }
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => ExitCode::from(3),
+        Ok(code) => ExitCode::from(code),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => ExitCode::from(4),
         Err(_) => ExitCode::FAILURE,
     }

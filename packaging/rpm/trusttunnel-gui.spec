@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.1.3
+Version:        0.1.4
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 # Distribution licensing must be decided before public release.
@@ -16,9 +16,6 @@ Requires:       rpm
 Requires:       polkit
 Requires:       /usr/bin/pkexec
 Requires:       systemd
-Requires:       /usr/bin/timeout
-Requires:       /usr/bin/journalctl
-Requires:       /usr/bin/systemctl
 Requires:       trusttunnel-core >= 1.3.0
 %{?systemd_requires}
 
@@ -46,7 +43,8 @@ install -D -m 0644 packaging/systemd/trusttunnel.service \
     %{buildroot}%{_unitdir}/trusttunnel.service
 install -D -m 0644 packaging/polkit/49-trusttunnel.rules \
     %{buildroot}%{_datadir}/polkit-1/rules.d/49-trusttunnel.rules
-install -d -m 0700 %{buildroot}%{_sysconfdir}/trusttunnel
+install -d -m 0700 %{buildroot}%{_sysconfdir}/trusttunnel/profiles
+chmod 0700 %{buildroot}%{_sysconfdir}/trusttunnel
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.ilyakaverin.TrustTunnelGui.desktop
@@ -72,3 +70,4 @@ fi
 %{_unitdir}/trusttunnel.service
 %{_datadir}/polkit-1/rules.d/49-trusttunnel.rules
 %dir %attr(0700,root,root) %{_sysconfdir}/trusttunnel
+%dir %attr(0700,root,root) %{_sysconfdir}/trusttunnel/profiles

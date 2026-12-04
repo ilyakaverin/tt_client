@@ -3,8 +3,8 @@
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="io.github.ilyakaverin.TrustTunnelGui.import-config">
-    <description>Install the initial TrustTunnel VPN configuration</description>
-    <message>Administrator authentication is required to install the VPN configuration</message>
+    <description>Save a TrustTunnel VPN profile</description>
+    <message>Administrator authentication is required to save the VPN profile</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
