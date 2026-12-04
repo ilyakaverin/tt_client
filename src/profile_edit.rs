@@ -105,13 +105,7 @@ fn fill_bool(field: &gtk::DropDown, snapshot: &Table, key: &str) {
     }
 }
 
-pub fn open(
-    parent: &Window,
-    id: String,
-    name: &str,
-    snapshot: Table,
-    on_changed: Rc<dyn Fn()>,
-) {
+pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed: Rc<dyn Fn()>) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(16);
     content.set_margin_bottom(16);

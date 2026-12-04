@@ -60,9 +60,7 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
                     }
                     "killswitch_enabled"
                     | "change_system_dns"
-                    | "exclusions_tcp_early_ack_enabled" => {
-                        value.as_bool().is_some()
-                    }
+                    | "exclusions_tcp_early_ack_enabled" => value.as_bool().is_some(),
                     _ => value
                         .as_array()
                         .is_some_and(|items| items.iter().all(|item| item.as_str().is_some())),
@@ -99,7 +97,10 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
         .and_then(|listener| listener.get("tun"))
         .and_then(Value::as_table)
     {
-        copy(tun, &["included_routes", "excluded_routes", "change_system_dns"]);
+        copy(
+            tun,
+            &["included_routes", "excluded_routes", "change_system_dns"],
+        );
     }
     Ok(result)
 }
