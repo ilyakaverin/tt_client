@@ -47,17 +47,17 @@ GUI as root or let tests mutate real VPN configuration. See
 ## Install a successful experimental RPM
 
 Download the current green GUI artifact from Actions, unzip it, and
-ensure the compatible core RPM is installed. For 0.2.7, use the
-[Fedora build #55 RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668/artifacts/15847366780).
+ensure the compatible core RPM is installed. For 0.2.8, use the
+[Fedora build #56 RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374/artifacts/15849806592).
 
 ```bash
 pkill -x trusttunnel-gui || true
-sudo dnf install ./trusttunnel-gui-0.2.7-1.fc44.x86_64.rpm
+sudo dnf install ./trusttunnel-gui-0.2.8-1.fc44.x86_64.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
 
-For an existing 0.2.7 install, use `sudo dnf reinstall ./trusttunnel-gui-0.2.7-1.fc44.x86_64.rpm`.
+For an existing 0.2.8 install, use `sudo dnf reinstall ./trusttunnel-gui-0.2.8-1.fc44.x86_64.rpm`.
 Do not install a failed or pending version. These are private development
 packages, not a signed public repository. Keep old working packages and
 protected config backups; do not share credentials. Installing GUI does

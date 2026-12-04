@@ -6,12 +6,22 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## Current versions and build status
 
-- GUI source: 0.2.7, [86e111b](https://github.com/ilyakaverin/tt_client/commit/86e111b).
+- GUI source: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
+  The GUI follows systemd's current D-Bus owner. Loss of the owner disables
+  service controls. A replacement owner receives a fresh subscription and
+  status read. Closing the window releases its monitor.
+  Local formatting, all-target check, strict Clippy, all 51 tests and
+  release build passed.
+- Latest green GUI: 0.2.8, [Fedora build #56](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374).
+  Formatting, strict Clippy, tests, release build and RPM checks passed.
+  Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374/artifacts/15849806592).
+  The Actions API confirmed the upload. Cloud artifact download returned HTTP 403.
+- GUI 0.2.7, [86e111b](https://github.com/ilyakaverin/tt_client/commit/86e111b).
   Selected-profile edits and renames recheck the service after syncing
   the staged file, immediately before replacing `client.toml`.
   Local formatting, all-target check, strict Clippy, all 51 tests and
   release build passed.
-- Latest green GUI: 0.2.7, [Fedora build #55](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668).
+- Previous green GUI: 0.2.7, [Fedora build #55](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668).
   Formatting, strict Clippy, tests, release build and RPM checks passed.
   Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47344115668/artifacts/15847366780).
   The Actions API confirmed the upload. Cloud artifact download returned HTTP 403.
@@ -36,8 +46,11 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
   and successive static links with and without both authentication values.
 - Official core 1.3.0-1.fc44.x86_64, [Core RPM #19](https://github.com/ilyakaverin/tt_client/actions/runs/47334205375)
   successful. Independent update; do not rebuild for GUI changes.
-- Actual installed GUI version on the maintainer's Fedora is not confirmed
-  by the last chat. Ask for rpm -q or inspect locally with consent.
+- To start desktop acceptance on an existing Fedora installation, record
+  `rpm -q trusttunnel-gui trusttunnel-core`, `getenforce` and
+  `systemctl show trusttunnel.service -p FragmentPath -p LoadState -p ActiveState`.
+  These read-only checks identify the installed packages, SELinux mode,
+  and effective unit path before any disruptive scenario.
 
 ## Implemented architecture and files
 
@@ -139,6 +152,16 @@ and rpm -q to diagnose without exposing config contents.
 
 ## P2 local verification
 
+- In 0.2.8, the private D-Bus/Xvfb fixture verified initial launch
+  while the manager is absent, manager replacement with a different
+  unique owner, rejection of a delayed reply from the old manager, and
+  close/reopen with one subscription. The fixture also reproduced the
+  manager's `AlreadySubscribed` reply for the same client connection.
+  Full replacement of the system bus daemon still needs verification.
+- In the same Debian 13 and Xvfb release idle sample, 0.2.8 recorded
+  zero CPU ticks and zero status reads over 12 seconds per state.
+  Inactive: RSS 67,240 KiB, PSS 55,529 KiB, 20 threads.
+  Active: RSS 67,076 KiB, PSS 55,325 KiB, 16 threads.
 - On a private D-Bus fixture with GTK under Xvfb, the window handled
   start, stop, repeated clicks, a failed job, retry and close/reopen.
   An active service presented `Service running · VPN unverified`.

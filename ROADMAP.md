@@ -94,6 +94,8 @@ verification, update policy and user consent; no invented ru preset.
 
 ## P2 — desktop networking and reliability acceptance
 
+- [x] Exercise loss and replacement of the systemd manager on a private
+  D-Bus, including late startup, a delayed old reply, and close/reopen.
 - [x] Exercise GTK lifecycle on an isolated systemd D-Bus fixture and
   collect release GUI idle measurements. Check the scoped Polkit rule
   and reproduce a service start between edit staging and publication.
