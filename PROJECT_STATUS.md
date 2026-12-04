@@ -26,6 +26,13 @@ after functional acceptance.
 
 ## Current versions and build status
 
+- GUI 0.2.11 removes the built-in .ru/.рф template from the ruleset
+  editor. Previously saved rulesets remain available. The routing forms
+  explain which destinations use the tunnel and which bypass it, and the
+  ruleset editor marks the list inactive in the current mode. Local
+  Fedora formatting, locked check, strict Clippy, 51 tests, release
+  build and RPM checks passed. An isolated GTK test verified template
+  removal and the captions in both modes. Desktop acceptance is pending.
 - GUI 0.2.10 opens Routing profiles at the assigned named ruleset and
   shows the selected VPN's current assignment. Use for selected VPN
   assigns a saved ruleset through the existing guarded edit operation.

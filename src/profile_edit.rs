@@ -571,15 +571,16 @@ fn open_routing(
         "VPN mode",
         &[
             "Keep existing",
-            "General: VPN except listed",
-            "Selective: only listed via VPN",
+            "VPN by default · listed destinations go directly",
+            "Direct by default · only listed destinations use the VPN",
         ],
     );
     message(
         &content,
         "Enable Replace to edit a whole list. Empty clears it. Keep LAN exclusions unless intentionally changing them.",
     );
-    let exclusions = ListField::new(&content, "Replace domain/IP exclusions");
+    let destination_route = message(&content, "");
+    let exclusions = ListField::new(&content, "Replace the destination list");
     if managed {
         mode.set_sensitive(false);
         exclusions.replace.set_sensitive(false);
@@ -596,9 +597,21 @@ fn open_routing(
     let early_ack = choice(&content, "Domain matching: TCP early ACK", &choices);
     message(
         &content,
-        "Selective mode sends unlisted traffic directly. Disabling kill switch can expose traffic on failure. Disconnect before saving the selected profile.",
+        "Disabling kill switch can expose traffic on failure. Disconnect before saving the selected profile.",
     );
     fill_choice(&mode, &snapshot, "vpn_mode", &["general", "selective"]);
+    let existing_selective = snapshot.get("vpn_mode").and_then(Value::as_str) == Some("selective");
+    let show_destination_route = move |selection| {
+        destination_route.set_label(
+            if selection == 2 || (selection == 0 && existing_selective) {
+                "Listed destinations use the VPN. Everything else goes directly."
+            } else {
+                "Listed destinations bypass the VPN. Everything else uses the VPN."
+            },
+        );
+    };
+    show_destination_route(mode.selected());
+    mode.connect_selected_notify(move |field| show_destination_route(field.selected()));
     exclusions.fill(&snapshot, "exclusions");
     included.fill(&snapshot, "included_routes");
     excluded.fill(&snapshot, "excluded_routes");

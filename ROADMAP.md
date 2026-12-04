@@ -89,8 +89,8 @@ Implementation and acceptance:
 
 The maintainer's desired split tunneling is Russian destinations
 direct, others via VPN. Treat the reusable ruleset as the first step.
-The 0.2.9 domain-only template covers .ru and .рф and awaits Fedora
-traffic verification. Broader coverage by IP or service needs separate
+The built-in .ru/.рф template was removed in 0.2.11. Previously saved
+rulesets remain in the catalog. Broader coverage by IP or service needs separate
 design, verification, an update policy and user consent.
 
 ## P2 — desktop networking and reliability acceptance

@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "trusttunnel-gui"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "gtk4",
  "toml 0.8.23",

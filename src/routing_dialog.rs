@@ -33,8 +33,9 @@ pub fn selector(
     (field, ids)
 }
 
-fn text_area(form: &gtk::Box, title: &str) -> TextView {
-    let label = Label::new(Some(title));
+fn text_area(form: &gtk::Box) -> (Label, TextView) {
+    let label = Label::new(None);
+    label.set_wrap(true);
     label.set_xalign(0.0);
     form.append(&label);
     let text = TextView::new();
@@ -45,7 +46,7 @@ fn text_area(form: &gtk::Box, title: &str) -> TextView {
         .child(&text)
         .build();
     form.append(&scroll);
-    text
+    (label, text)
 }
 
 fn lines(view: &TextView) -> Vec<String> {
@@ -65,8 +66,8 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
     content.set_margin_bottom(16);
     content.set_margin_start(16);
     content.set_margin_end(16);
-    let mut ids = vec![String::new(), String::new()];
-    let mut names = vec!["New routing profile", "Preset · .ru and .рф direct"];
+    let mut ids = vec![String::new()];
+    let mut names = vec!["New routing profile"];
     for (id, ruleset) in catalog.rulesets() {
         ids.push(id.clone());
         names.push(&ruleset.name);
@@ -94,17 +95,20 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
     content.append(&name_label);
     let name = gtk::Entry::new();
     content.append(&name);
-    let mode_label = Label::new(Some("Default route"));
+    let mode_label = Label::new(Some("Where should unlisted destinations go?"));
     mode_label.set_xalign(0.0);
+    mode_label.set_wrap(true);
     content.append(&mode_label);
-    let mode = DropDown::from_strings(&["Through VPN", "Direct"]);
+    let mode = DropDown::from_strings(&["Through the VPN", "Directly, bypassing the VPN"]);
     content.append(&mode);
-    let vpn = text_area(&content, "Through VPN, one domain, IP or CIDR per line");
-    let bypass = text_area(&content, "Direct, one domain, IP or CIDR per line");
-    let detail = Label::new(None);
-    detail.set_wrap(true);
-    detail.set_xalign(0.0);
-    content.append(&detail);
+    let format = Label::new(Some(
+        "Enter one domain, IP address, or network (CIDR) per line.",
+    ));
+    format.set_xalign(0.0);
+    format.set_wrap(true);
+    content.append(&format);
+    let (vpn_label, vpn) = text_area(&content);
+    let (bypass_label, bypass) = text_area(&content);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let save = Button::with_label("Save ruleset");
     let apply = Button::with_label("Use for selected VPN");
@@ -129,15 +133,20 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
         .child(&content)
         .build();
 
-    let show_mode = |label: &Label, selection| {
-        label.set_label(if selection == 0 {
-            "The Direct list applies in this mode. The Through VPN list is kept for Direct mode."
+    let show_mode = move |selection| {
+        vpn_label.set_label(if selection == 0 {
+            "Through the VPN · inactive in this mode"
         } else {
-            "The Through VPN list applies in this mode. The Direct list is kept for Through VPN mode."
+            "Through the VPN · these destinations use the tunnel"
+        });
+        bypass_label.set_label(if selection == 0 {
+            "Direct · these destinations bypass the VPN"
+        } else {
+            "Direct · inactive in this mode"
         });
     };
-    show_mode(&detail, mode.selected());
-    mode.connect_selected_notify(move |field| show_mode(&detail, field.selected()));
+    show_mode(mode.selected());
+    mode.connect_selected_notify(move |field| show_mode(field.selected()));
 
     delete.set_sensitive(false);
     {
@@ -152,25 +161,18 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
         let catalog = catalog.clone();
         let apply = apply.downgrade();
         let feedback = feedback.clone();
-        let preset = Ruleset {
-            name: ".ru and .рф direct".into(),
-            default_route: DefaultRoute::Vpn,
-            vpn: Vec::new(),
-            bypass: vec!["*.ru".into(), "*.xn--p1ai".into()],
-        };
         chooser.connect_selected_notify(move |field| {
             let id = ids.get(field.selected() as usize);
             let selected = id.and_then(|id| catalog.rulesets().get(id));
-            let rules = selected.or_else(|| (field.selected() == 1).then_some(&preset));
-            name.set_text(rules.map_or("", |rule| &rule.name));
+            name.set_text(selected.map_or("", |rule| &rule.name));
             mode.set_selected(u32::from(
-                rules.is_some_and(|rule| rule.default_route == DefaultRoute::Direct),
+                selected.is_some_and(|rule| rule.default_route == DefaultRoute::Direct),
             ));
             vpn.buffer()
-                .set_text(&rules.map_or_else(String::new, |rule| rule.vpn.join("\n")));
+                .set_text(&selected.map_or_else(String::new, |rule| rule.vpn.join("\n")));
             bypass
                 .buffer()
-                .set_text(&rules.map_or_else(String::new, |rule| rule.bypass.join("\n")));
+                .set_text(&selected.map_or_else(String::new, |rule| rule.bypass.join("\n")));
             if let Some(delete) = delete.upgrade() {
                 delete.set_sensitive(selected.is_some());
             }
