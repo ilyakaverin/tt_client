@@ -112,8 +112,15 @@ pub fn normalize_generated(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
         .ok_or("Missing endpoint.")?;
     for (key, value) in endpoint {
         let valid = match key.as_str() {
-            "name" | "hostname" | "username" | "password" | "upstream_protocol"
-            | "tls_profile" | "custom_sni" | "certificate" | "client_random"
+            "name"
+            | "hostname"
+            | "username"
+            | "password"
+            | "upstream_protocol"
+            | "tls_profile"
+            | "custom_sni"
+            | "certificate"
+            | "client_random"
             | "client_random_auth_key" => value.as_str().is_some(),
             "addresses" | "dns_upstreams" => value
                 .as_array()

@@ -175,7 +175,9 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
     form.set_margin_end(20);
 
     let link = entry(&form, "TrustTunnel link (tt://)", false);
-    link.set_tooltip_text(Some("The link may contain VPN credentials. Do not share it."));
+    link.set_tooltip_text(Some(
+        "The link may contain VPN credentials. Do not share it.",
+    ));
     link.set_placeholder_text(Some("Paste a link or enter the fields below"));
     let decode = Button::with_label("Load from link");
     form.append(&decode);
