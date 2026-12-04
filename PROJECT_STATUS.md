@@ -8,7 +8,7 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
 The available desktop is the maintainer's local Fedora PC. It now runs
-GUI 0.2.13-1.fc44 and core 1.3.0-1.fc44 with SELinux Enforcing.
+GUI 0.2.14-1.fc44 and core 1.3.0-1.fc44 with SELinux Enforcing.
 The loaded unit remains active at
 `/etc/systemd/system/trusttunnel.service`. The maintainer confirmed the
 post-upgrade check for selected connection, routing assignment and
@@ -290,14 +290,25 @@ and host routing were outside the fixture.
   to all peers. A malformed IPv4 prefix caused a nonzero core exit
   and left no TUN interface.
 - With TCP early ACK enabled, an HTTPS host on port 443 matched the
-  wildcard in both modes. In a separate General-mode HTTP probe on
-  port 8080, the core logged the host with its port and used the
-  tunnel despite the wildcard. Scope the verified wildcard behavior
-  to the HTTPS test.
-- This fixture tested core networking. System DNS changes were disabled
-  and the resolver file was private to the namespace. GNOME/systemd
-  DNS installation and cleanup, controlled failure on a disposable
-  desktop, and full Polkit/SELinux acceptance remain pending.
+  wildcard in both modes. Two General-mode HTTP requests to the same
+  destination on port 8080 differed only in the Host header. The normal
+  header with `:8080` went through the tunnel. The portless header
+  bypassed it. Core logs show the extracted domain with and without the
+  port respectively. The observation is limited to this core version
+  and fixture.
+- A separate run hid the host's `/run` and used a private D-Bus and
+  systemd-resolved. With system DNS changes enabled, core set DNS
+  servers and routing domain `~.` on the TUN link. Stopping removed
+  that DNS link and queries returned to the original interface.
+- With the original interface marked DNS default-route and the TUN as
+  the only `~.` link, the controlled DNS query reached the resolver
+  only through the tunnel. With both interfaces set to `~.`, the
+  resolver observed the same synthetic query both directly and through
+  the tunnel while the VPN was up. The active host had two interfaces
+  announcing `~.` during a read-only check. No DNS packet-path test
+  was run on the host.
+- DNS leak prevention with competing routes, controlled failures on a
+  disposable desktop, and full Polkit/SELinux acceptance remain open.
 
 ## Verification gaps and known limitations
 

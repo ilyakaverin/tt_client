@@ -132,8 +132,11 @@ design, verification, an update policy and user consent.
    CIDR routes in both modes, LAN bypass, malformed CIDR rejection,
    synthetic DNS, kill-switch behavior on endpoint failure and direct
    access after stop. HTTPS wildcard matching passed on port 443.
-   HTTP wildcard matching on port 8080 and system DNS integration
-   still need investigation. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
+   In the HTTP 8080 test the wildcard missed when Host included the
+   port. Private systemd-resolved confirmed installation and cleanup
+   of TUN DNS. It also reproduced parallel direct and tunneled DNS
+   requests with competing catch-all routing domains. DNS leak
+   prevention remains open. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
 5. [ ] **Measure and record.** On Fedora GNOME/Wayland, measure idle CPU,
    RSS/PSS, and thread count for the release GUI with the service stopped
    and running. Record package versions, conditions, passed checks,
