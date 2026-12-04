@@ -104,7 +104,7 @@ design, verification, an update policy and user consent.
 
 ### Fedora desktop acceptance order
 
-1. [ ] **Record the baseline.** On the existing Fedora PC, collect the
+1. [x] **Record the baseline.** On the existing Fedora PC, collect the
    installed GUI/core RPM versions, SELinux mode, effective unit path,
    and service state. Start with the read-only commands in
    [Resume P2](PROJECT_STATUS.md#resume-p2) while the VPN is active.

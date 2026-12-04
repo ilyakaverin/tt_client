@@ -7,9 +7,11 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
-The available desktop is the maintainer's local Fedora PC. The baseline
-remains pending. Run these checks as the desktop user while the VPN is
-in its current state:
+The available desktop is the maintainer's local Fedora PC. On 2026-12-04
+it had GUI 0.2.8-1.fc44 and core 1.3.0-1.fc44, SELinux Enforcing, and
+an active, loaded unit from `/etc/systemd/system/trusttunnel.service`.
+The next step is a GUI-only upgrade after administrator approval. The
+following read-only checks can refresh that baseline:
 
 ```bash
 rpm -q trusttunnel-gui trusttunnel-core
@@ -24,7 +26,10 @@ after functional acceptance.
 
 ## Current versions and build status
 
-- GUI 0.2.9 shows the selected connection's routing profile
+- GUI 0.2.9, [807419a](https://github.com/ilyakaverin/tt_client/commit/807419a),
+  passed [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47368682245).
+  The [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47368682245/artifacts/15856544930)
+  is available. The main window for 0.2.9 shows the selected connection's routing profile
   in the main window and offers an editable .ru/.рф bypass template in
   Routing profiles. Save the template before assigning it in Add or Edit.
   It uses General mode with `*.ru` and `*.xn--p1ai`, with no IP geolocation.
@@ -32,16 +37,18 @@ after functional acceptance.
   Local Fedora 44 formatting, locked all-target check, strict Clippy,
   all 51 tests, release build and RPM checks passed. A synthetic inventory
   fixture verified Custom, Default and named assignment metadata.
+  A private GTK Broadway test verified preset field values and the
+  main-window label with synthetic inventory data.
   Fedora desktop acceptance remains pending. Check label refresh after
   switching, reassigning and renaming, and direct egress for both wildcard
   rules.
-- Released GUI: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
+- Previous GUI release: 0.2.8, [25c0979](https://github.com/ilyakaverin/tt_client/commit/25c0979).
   The GUI follows systemd's current D-Bus owner. Loss of the owner disables
   service controls. A replacement owner receives a fresh subscription and
   status read. Closing the window releases its monitor.
   Local formatting, all-target check, strict Clippy, all 51 tests and
   release build passed.
-- Latest green GUI: 0.2.8, [Fedora build #56](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374).
+- Previous green GUI: 0.2.8, [Fedora build #56](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374).
   Formatting, strict Clippy, tests, release build and RPM checks passed.
   Actions published the [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47349362374/artifacts/15849806592).
   The Actions API confirmed the upload. Cloud artifact download returned HTTP 403.
