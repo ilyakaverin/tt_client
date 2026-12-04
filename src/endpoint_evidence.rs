@@ -57,7 +57,7 @@ fn parse_event(output: &str) -> Event {
 }
 
 async fn query(args: &[&str]) -> Result<String, glib::Error> {
-    let args: Vec<&OsStr> = args.iter().map(|arg| OsStr::new(*arg)).collect();
+    let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     let process = gio::Subprocess::newv(
         &args,
         gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
@@ -132,7 +132,11 @@ mod tests {
 
     #[test]
     fn accepts_only_active_invocations() {
-        let valid =\n            "ActiveState=active\nMainPID=123\nInvocationID=abcdef0123456789abcdef0123456789\n";
+        let valid = concat!(
+            "ActiveState=active\n",
+            "MainPID=123\n",
+            "InvocationID=abcdef0123456789abcdef0123456789\n",
+        );
         assert_eq!(parse_invocation(valid).unwrap().pid, 123);
         assert!(parse_invocation(&valid.replace("active", "inactive")).is_none());
         assert!(parse_invocation(&valid.replace("123", "0")).is_none());
