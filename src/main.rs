@@ -3,6 +3,7 @@ mod config_import;
 mod core_package;
 mod profile;
 mod profile_dialog;
+mod profile_edit;
 mod profile_inventory;
 mod profile_manager;
 mod state;

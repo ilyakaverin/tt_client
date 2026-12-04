@@ -3,6 +3,8 @@
 
 #[path = "../config_bytes.rs"]
 mod config_bytes;
+#[path = "../profile_patch.rs"]
+mod profile_patch;
 #[path = "../profile_store.rs"]
 #[allow(dead_code)]
 mod profile_store;
@@ -191,6 +193,18 @@ fn rename_profile(
     name: &str,
     owner: u32,
 ) -> io::Result<()> {
+    update_profile(directory, profiles, id, owner, |bytes| {
+        renamed_config(bytes, name)
+    })
+}
+
+fn update_profile(
+    directory: &Path,
+    profiles: &Path,
+    id: &str,
+    owner: u32,
+    transform: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
     let path = if id == "current" {
         directory.join("client.toml")
     } else if profile_store::valid_id(id) {
@@ -203,9 +217,9 @@ fn rename_profile(
     File::open(&path)?
         .take((config_bytes::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
-    let updated = renamed_config(&bytes, name)?;
+    let updated = transform(&bytes)?;
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let staged = parent.join(format!(".rename-{}", std::process::id()));
+    let staged = parent.join(format!(".update-{}", std::process::id()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -243,6 +257,25 @@ fn run() -> io::Result<u8> {
         .mode(0o600)
         .open(directory.join(".profiles.lock"))?;
     lock.lock()?;
+    if args.len() == 1 && args[0] == "edit" {
+        let mut input = String::new();
+        io::stdin()
+            .lock()
+            .take((profile_patch::MAX_PATCH_BYTES + 65) as u64)
+            .read_to_string(&mut input)?;
+        let (id, patch) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
+        if id == "current" && !service_stopped()? {
+            return Ok(6);
+        }
+        update_profile(directory, &profiles, id, 0, |bytes| {
+            let updated = profile_patch::apply(bytes, patch)?;
+            if id == "current" && !service_stopped()? {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            Ok(updated)
+        })?;
+        return Ok(0);
+    }
     if args.len() == 1 && args[0] == "rename" {
         let mut input = String::new();
         io::stdin().lock().take(1025).read_to_string(&mut input)?;
@@ -285,6 +318,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => ExitCode::from(4),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => ExitCode::from(6),
         Err(_) => ExitCode::FAILURE,
     }
 }

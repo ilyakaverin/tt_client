@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.1.8
+Version:        0.1.9
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 # Distribution licensing must be decided before public release.

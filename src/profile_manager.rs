@@ -29,6 +29,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                     let current = item.id == "current";
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                     let original_name = item.name.clone();
+                    let edit_name = original_name.clone();
                     let title = if current {
                         format!("{} (Selected)", item.name)
                     } else {
@@ -81,6 +82,38 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             });
                         });
                     }
+                    let edit = Button::with_label("Edit");
+                    row.append(&edit);
+                    let edit_id = item.id.clone();
+                    let weak_window = window.downgrade();
+                    let weak_list = list.downgrade();
+                    let weak_feedback = feedback.downgrade();
+                    let on_edited = changed.clone();
+                    edit.connect_clicked(move |_| {
+                        let Some(window) = weak_window.upgrade() else {
+                            return;
+                        };
+                        let weak_window = window.downgrade();
+                        let weak_list = weak_list.clone();
+                        let weak_feedback = weak_feedback.clone();
+                        let changed = on_edited.clone();
+                        let on_changed: Changed = Rc::new(move || {
+                            changed();
+                            if let (Some(window), Some(list), Some(feedback)) = (
+                                weak_window.upgrade(),
+                                weak_list.upgrade(),
+                                weak_feedback.upgrade(),
+                            ) {
+                                refresh(&list, &window, &feedback, changed.clone());
+                            }
+                        });
+                        crate::profile_edit::open(
+                            &window,
+                            edit_id.clone(),
+                            &edit_name,
+                            on_changed,
+                        );
+                    });
                     let rename = Button::with_label("Rename");
                     row.append(&rename);
                     let rename_id = item.id.clone();
