@@ -7,10 +7,11 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
-The available desktop is the maintainer's local Fedora PC. On 2026-12-04
-it had GUI 0.2.8-1.fc44 and core 1.3.0-1.fc44, SELinux Enforcing, and
-an active, loaded unit from `/etc/systemd/system/trusttunnel.service`.
-The next step is a GUI-only upgrade after administrator approval. The
+The available desktop is the maintainer's local Fedora PC. The latest
+read-only baseline found GUI 0.2.12-1.fc44 and core 1.3.0-1.fc44,
+SELinux Enforcing, and an active, loaded unit from
+`/etc/systemd/system/trusttunnel.service`. The next step is a protected
+configuration backup and the GUI-only 0.2.13 upgrade. The
 following read-only checks can refresh that baseline:
 
 ```bash
@@ -27,6 +28,8 @@ after functional acceptance.
 ## Current versions and build status
 
 - GUI 0.2.13 restores Add profile after the routing catalog request.
+  [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47421434128)
+  passed and published the [GUI RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47421434128/artifacts/15889865555).
   Isolated GTK testing covered reopening after closing the form without
   saving and retrying after a catalog read failure. Fedora formatting,
   locked checks, strict Clippy, 51 tests, release build and local RPM
