@@ -1,6 +1,6 @@
 # Project status — Codex handoff
 
-Snapshot: 2026-12-04. Repository ilyakaverin/tt_client, branch main.
+Snapshot: 2026-12-05. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
@@ -40,7 +40,8 @@ Start P3 after functional acceptance.
   SELinux Enforcing, an active Wayland session and the active local
   systemd unit. An idle 12-second GUI sample with the unit active
   recorded zero CPU ticks, 92,700 KiB RSS, 24,821 KiB PSS and 11 threads.
-  The stopped-state sample and live traffic checks are still pending.
+  The stopped-state GNOME sample is pending. See the isolated traffic
+  checks below.
   A failed step stops the sequence. A failed start after selection leaves
   the requested profile selected for retry. An external systemd start or
   configuration change can still race with GUI operations.
@@ -265,6 +266,38 @@ and rpm -q to diagnose without exposing config contents.
 
   Repeat resource measurements on Fedora GNOME/Wayland with the real
   service. The fixture measures the GUI in isolation from the VPN core.
+
+## P2 isolated Fedora traffic verification
+
+On 2026-12-05, the installed Fedora 44 core 1.3.0 and upstream
+TrustTunnel endpoint 1.3.1 ran in separate unprivileged user/network
+namespaces linked by a private veth pair. The endpoint archive matched
+the published SHA-256 and its binary signature matched the pinned
+upstream fingerprint. The topology used synthetic peers, credentials
+and a certificate trusted only by the test client. The working service
+and host routing were outside the fixture.
+
+- HTTP peers reported the source address on IPv4 and IPv6. In General,
+  listed CIDRs bypassed the tunnel and unlisted destinations used it.
+  In Selective, listed CIDRs used the tunnel and unlisted destinations
+  bypassed it. An explicit LAN exclusion bypassed the tunnel in both.
+- The private UDP DNS resolver saw the General query from the endpoint,
+  and saw the baseline and post-stop queries directly from the client.
+  After a deliberate endpoint stop with kill switch enabled, the two
+  tunnel-bound HTTP probes and the synthetic DNS query did not reach
+  their destinations while the client remained running.
+- Stopping the client removed the TUN device and restored direct HTTP
+  to all peers. A malformed IPv4 prefix caused a nonzero core exit
+  and left no TUN interface.
+- With TCP early ACK enabled, an HTTPS host on port 443 matched the
+  wildcard in both modes. In a separate General-mode HTTP probe on
+  port 8080, the core logged the host with its port and used the
+  tunnel despite the wildcard. Scope the verified wildcard behavior
+  to the HTTPS test.
+- This fixture tested core networking. System DNS changes were disabled
+  and the resolver file was private to the namespace. GNOME/systemd
+  DNS installation and cleanup, controlled failure on a disposable
+  desktop, and full Polkit/SELinux acceptance remain pending.
 
 ## Verification gaps and known limitations
 

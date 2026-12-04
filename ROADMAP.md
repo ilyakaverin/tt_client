@@ -128,7 +128,12 @@ design, verification, an update policy and user consent.
    [Fedora acceptance](docs/acceptance-0.2.0.md) with the current UI and
    policy. Follow [ADR 0005](docs/adr/0005-tunnel-readiness.md) for
    endpoint evidence and retain `RunningUnverified` until live readiness
-   can be established.
+   can be established. Isolated Fedora namespaces verified IPv4/IPv6
+   CIDR routes in both modes, LAN bypass, malformed CIDR rejection,
+   synthetic DNS, kill-switch behavior on endpoint failure and direct
+   access after stop. HTTPS wildcard matching passed on port 443.
+   HTTP wildcard matching on port 8080 and system DNS integration
+   still need investigation. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
 5. [ ] **Measure and record.** On Fedora GNOME/Wayland, measure idle CPU,
    RSS/PSS, and thread count for the release GUI with the service stopped
    and running. Record package versions, conditions, passed checks,
