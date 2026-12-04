@@ -247,12 +247,13 @@ impl Fields {
             custom_sni: self.custom_sni.text().to_string(),
             dns: split(&dns),
             certificate: self.certificate.borrow().clone(),
-            client_random: if self.client_random.is_visible() {
+            // Read each widget's own visibility, even when Advanced is collapsed.
+            client_random: if WidgetExt::is_visible(&self.client_random) {
                 self.client_random.text().to_string()
             } else {
                 String::new()
             },
-            auth_key: if self.auth_key.is_visible() {
+            auth_key: if WidgetExt::is_visible(&self.auth_key) {
                 self.auth_key.text().to_string()
             } else {
                 String::new()
