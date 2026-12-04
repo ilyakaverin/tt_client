@@ -26,6 +26,14 @@ after functional acceptance.
 
 ## Current versions and build status
 
+- GUI 0.2.10 opens Routing profiles at the assigned named ruleset and
+  shows the selected VPN's current assignment. Use for selected VPN
+  assigns a saved ruleset through the existing guarded edit operation.
+  Save ruleset edits the catalog. Fedora 44 formatting, locked
+  all-target check, strict Clippy, 51 tests, release build and local RPM
+  checks passed. Isolated GTK and helper fixtures verified preselection,
+  the assignment request, refusal while running and the inventory change
+  from Custom to the assigned name. Live desktop verification is pending.
 - GUI 0.2.9, [807419a](https://github.com/ilyakaverin/tt_client/commit/807419a),
   passed [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47368682245).
   The [GUI RPM artifact](https://github.com/ilyakaverin/tt_client/actions/runs/47368682245/artifacts/15856544930)

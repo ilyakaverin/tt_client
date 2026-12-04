@@ -277,7 +277,6 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
         button.set_sensitive(false);
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = crate::config_import::routing_catalog().await;
-            button.set_sensitive(true);
             match result {
                 Ok(catalog) => crate::profile_dialog::open(&window, catalog, move || {
                     changed();
@@ -302,11 +301,13 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
         button.set_sensitive(false);
         gtk::glib::MainContext::default().spawn_local(async move {
             let result = crate::config_import::routing_catalog().await;
-            button.set_sensitive(true);
             match result {
                 Ok(catalog) => {
                     changed();
-                    let dialog = crate::routing_dialog::open(&window, catalog);
+                    let has_current = crate::profile_inventory::list()
+                        .await
+                        .is_ok_and(|items| items.iter().any(|item| item.id == "current"));
+                    let dialog = crate::routing_dialog::open(&window, catalog, has_current);
                     let weak_window = window.downgrade();
                     let weak_feedback = feedback.downgrade();
                     dialog.connect_close_request(move |_| {
@@ -324,6 +325,7 @@ pub fn open(parent: &ApplicationWindow, changed: Changed) {
                 }
                 Err(error) => feedback.set_label(error),
             }
+            button.set_sensitive(true);
         });
     });
     refresh(&list, &window, &feedback, changed);

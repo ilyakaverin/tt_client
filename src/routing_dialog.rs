@@ -59,7 +59,7 @@ fn lines(view: &TextView) -> Vec<String> {
         .collect()
 }
 
-pub fn open(parent: &Window, catalog: Catalog) -> Window {
+pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(16);
     content.set_margin_bottom(16);
@@ -71,7 +71,23 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
         ids.push(id.clone());
         names.push(&ruleset.name);
     }
+    let assigned = catalog.selected_assignment();
+    let initial = match assigned {
+        Assignment::Named(id) => ids.iter().position(|item| item == id).unwrap_or(0) as u32,
+        _ => 0,
+    };
     let chooser = DropDown::from_strings(&names);
+    if has_current {
+        let current = match assigned {
+            Assignment::Custom => "Custom",
+            Assignment::Default => "Default",
+            Assignment::Named(id) => &catalog.rulesets()[id].name,
+        };
+        let label = Label::new(Some(&format!("Selected VPN uses {current}")));
+        label.set_wrap(true);
+        label.set_xalign(0.0);
+        content.append(&label);
+    }
     content.append(&chooser);
     let name_label = Label::new(Some("Name"));
     name_label.set_xalign(0.0);
@@ -90,10 +106,14 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
     detail.set_xalign(0.0);
     content.append(&detail);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let save = Button::with_label("Save");
+    let save = Button::with_label("Save ruleset");
+    let apply = Button::with_label("Use for selected VPN");
+    apply.set_visible(has_current);
+    apply.set_sensitive(false);
     let delete = Button::with_label("Delete");
     buttons.append(&save);
     buttons.append(&delete);
+    buttons.append(&apply);
     content.append(&buttons);
     let feedback = Label::new(None);
     feedback.set_wrap(true);
@@ -130,6 +150,7 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
             delete.downgrade(),
         );
         let catalog = catalog.clone();
+        let apply = apply.downgrade();
         let feedback = feedback.clone();
         let preset = Ruleset {
             name: ".ru and .рф direct".into(),
@@ -138,9 +159,8 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
             bypass: vec!["*.ru".into(), "*.xn--p1ai".into()],
         };
         chooser.connect_selected_notify(move |field| {
-            let selected = ids
-                .get(field.selected() as usize)
-                .and_then(|id| catalog.rulesets().get(id));
+            let id = ids.get(field.selected() as usize);
+            let selected = id.and_then(|id| catalog.rulesets().get(id));
             let rules = selected.or_else(|| (field.selected() == 1).then_some(&preset));
             name.set_text(rules.map_or("", |rule| &rule.name));
             mode.set_selected(u32::from(
@@ -154,7 +174,57 @@ pub fn open(parent: &Window, catalog: Catalog) -> Window {
             if let Some(delete) = delete.upgrade() {
                 delete.set_sensitive(selected.is_some());
             }
+            if let Some(apply) = apply.upgrade() {
+                let already_applied = matches!(
+                    catalog.selected_assignment(),
+                    Assignment::Named(applied) if Some(applied) == id
+                );
+                apply.set_sensitive(selected.is_some() && !already_applied);
+            }
             feedback.set_label("");
+        });
+    }
+    chooser.set_selected(initial);
+    {
+        let (window, content, chooser, feedback, ids) = (
+            window.downgrade(),
+            content.downgrade(),
+            chooser.clone(),
+            feedback.clone(),
+            ids.clone(),
+        );
+        let revision = catalog.revision();
+        let selected = catalog.selected().unwrap_or("").to_owned();
+        apply.connect_clicked(move |_| {
+            let Some(id) = ids
+                .get(chooser.selected() as usize)
+                .filter(|id| !id.is_empty())
+            else {
+                return;
+            };
+            let (Some(window), Some(content)) = (window.upgrade(), content.upgrade()) else {
+                return;
+            };
+            let patch = toml::Table::from_iter([
+                ("routing_assignment".into(), id.clone().into()),
+                ("routing_revision".into(), revision.into()),
+                ("routing_selected".into(), selected.clone().into()),
+            ]);
+            let Ok(patch) = toml::to_string(&patch) else {
+                feedback.set_label("Cannot encode the routing assignment.");
+                return;
+            };
+            content.set_sensitive(false);
+            let feedback = feedback.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                match crate::config_import::edit("current", &patch).await {
+                    Ok(()) => window.close(),
+                    Err(error) => {
+                        feedback.set_label(error);
+                        content.set_sensitive(true);
+                    }
+                }
+            });
         });
     }
     {

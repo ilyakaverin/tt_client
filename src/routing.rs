@@ -173,6 +173,11 @@ impl Catalog {
         self.assignments.get(id).unwrap_or(&Assignment::Custom)
     }
 
+    pub fn selected_assignment(&self) -> &Assignment {
+        self.selected()
+            .map_or(&Assignment::Custom, |id| self.assignment(id))
+    }
+
     pub fn effective(&self, id: &str) -> Option<Effective<'_>> {
         match self.assignment(id) {
             Assignment::Custom => None,

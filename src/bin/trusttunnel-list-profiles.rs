@@ -29,10 +29,10 @@ fn selected_routing_name(directory: &Path) -> io::Result<String> {
         .take(MAX_DOCUMENT_BYTES as u64 + 1)
         .read_to_string(&mut text)?;
     let catalog = Catalog::parse(&text).map_err(|_| io::ErrorKind::InvalidData)?;
-    match catalog.selected().map(|id| catalog.assignment(id)) {
-        None | Some(Assignment::Custom) => Ok("Custom".into()),
-        Some(Assignment::Default) => Ok("Default".into()),
-        Some(Assignment::Named(id)) => catalog
+    match catalog.selected_assignment() {
+        Assignment::Custom => Ok("Custom".into()),
+        Assignment::Default => Ok("Default".into()),
+        Assignment::Named(id) => catalog
             .rulesets()
             .get(id)
             .map(|ruleset| ruleset.name.clone())
