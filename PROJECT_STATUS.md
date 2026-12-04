@@ -307,8 +307,17 @@ and host routing were outside the fixture.
   the tunnel while the VPN was up. The active host had two interfaces
   announcing `~.` during a read-only check. No DNS packet-path test
   was run on the host.
-- DNS leak prevention with competing routes, controlled failures on a
-  disposable desktop, and full Polkit/SELinux acceptance remain open.
+- In the private resolver, setting `DefaultRoute=no` on the original
+  link left the duplicate DNS requests in place when its explicit
+  `~.` remained. Removing only its `~.` left the public test query on
+  the TUN path and preserved the original link's DNS server, search
+  suffix and more specific routing domain. A query for that specific
+  domain still used the original link. The fixture restored the exact
+  domain list after stopping the client. The host's links were not
+  modified. Any permanent fix must account for other VPNs and
+  administrator-managed split DNS.
+- Controlled failures on a disposable desktop and full
+  Polkit/SELinux acceptance remain open.
 
 ## Verification gaps and known limitations
 

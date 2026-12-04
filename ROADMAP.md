@@ -135,8 +135,10 @@ design, verification, an update policy and user consent.
    In the HTTP 8080 test the wildcard missed when Host included the
    port. Private systemd-resolved confirmed installation and cleanup
    of TUN DNS. It also reproduced parallel direct and tunneled DNS
-   requests with competing catch-all routing domains. DNS leak
-   prevention remains open. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
+   requests with competing catch-all routing domains. Removing only the
+   competing catch-all stopped duplicate general queries in the fixture
+   and kept specific split-DNS routes. Host policy and integration
+   remain open. See [P2 isolated traffic verification](PROJECT_STATUS.md#p2-isolated-fedora-traffic-verification).
 5. [ ] **Measure and record.** On Fedora GNOME/Wayland, measure idle CPU,
    RSS/PSS, and thread count for the release GUI with the service stopped
    and running. Record package versions, conditions, passed checks,
