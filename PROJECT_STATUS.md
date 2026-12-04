@@ -32,11 +32,15 @@ Start P3 after functional acceptance.
   list of VPN profiles. Clicking another profile runs stop, guarded
   selection and start in sequence. Clicking the running profile stops
   the service. Routing ruleset management is in VPN profiles settings.
-  The maintainer reported that the preceding desktop checks went well;
-  the new switching flow still needs live desktop acceptance.
   Local formatting, locked check, strict Clippy, 50 tests, release build
   and RPM checks passed. An isolated GTK fixture with stubbed systemd
   and profile helper verified start, switch order and stop.
+  The maintainer reported the new screen worked on the desktop.
+  The Fedora 44 PC had GUI 0.2.14-1.fc44 and core 1.3.0-1.fc44,
+  SELinux Enforcing, an active Wayland session and the active local
+  systemd unit. An idle 12-second GUI sample with the unit active
+  recorded zero CPU ticks, 92,700 KiB RSS, 24,821 KiB PSS and 11 threads.
+  The stopped-state sample and live traffic checks are still pending.
   A failed step stops the sequence. A failed start after selection leaves
   the requested profile selected for retry. An external systemd start or
   configuration change can still race with GUI operations.
