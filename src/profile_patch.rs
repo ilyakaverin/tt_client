@@ -3,7 +3,7 @@ use std::io;
 
 use toml::{Table, Value};
 
-pub const MAX_PATCH_BYTES: usize = 16 * 1024;
+pub const MAX_PATCH_BYTES: usize = 128 * 1024;
 
 fn tokens(value: &Value, allow_empty: bool) -> bool {
     value.as_array().is_some_and(|items| {
@@ -38,6 +38,49 @@ fn routes(value: &Value, allow_empty: bool) -> bool {
             .is_some_and(|items| items.iter().all(|item| item.as_str().is_some_and(cidr)))
 }
 
+fn hex_value(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && text.len().is_multiple_of(2)
+        && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_random(text: &str) -> bool {
+    if text.is_empty() {
+        return true;
+    }
+    match text.split_once('/') {
+        Some((prefix, mask)) => hex_value(prefix) && hex_value(mask) && prefix.len() == mask.len(),
+        None => hex_value(text),
+    }
+}
+
+fn valid_certificate(text: &str) -> bool {
+    if text.len() > 64 * 1024 {
+        return false;
+    }
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let Some(body) = rest.strip_prefix("-----BEGIN CERTIFICATE-----") else {
+            return false;
+        };
+        let Some((encoded, tail)) = body.split_once("-----END CERTIFICATE-----") else {
+            return false;
+        };
+        if encoded.trim().is_empty()
+            || !encoded.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || byte.is_ascii_whitespace()
+                    || matches!(byte, b'+' | b'/' | b'=')
+            })
+        {
+            return false;
+        }
+        rest = tail.trim();
+    }
+    true
+}
+
 // Only the fields shown in the editor, not a raw configuration export.
 // Existing passwords and authentication keys remain in root-owned storage.
 pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
@@ -55,12 +98,14 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
         for &key in keys {
             if let Some(value) = source.get(key) {
                 let safe = match key {
-                    "name" | "hostname" | "username" | "upstream_protocol" | "vpn_mode" => {
+                    "name" | "hostname" | "username" | "upstream_protocol" | "vpn_mode"
+                    | "tls_profile" | "custom_sni" => {
                         value.as_str().is_some()
                     }
                     "killswitch_enabled"
                     | "change_system_dns"
-                    | "exclusions_tcp_early_ack_enabled" => value.as_bool().is_some(),
+                    | "exclusions_tcp_early_ack_enabled"
+                    | "has_ipv6" => value.as_bool().is_some(),
                     _ => value
                         .as_array()
                         .is_some_and(|items| items.iter().all(|item| item.as_str().is_some())),
@@ -80,6 +125,9 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
             "addresses",
             "upstream_protocol",
             "dns_upstreams",
+            "tls_profile",
+            "custom_sni",
+            "has_ipv6",
         ],
     );
     copy(
@@ -101,6 +149,13 @@ pub fn snapshot(bytes: &[u8]) -> io::Result<Table> {
             tun,
             &["included_routes", "excluded_routes", "change_system_dns"],
         );
+    }
+    for key in ["certificate", "client_random", "client_random_auth_key"] {
+        let present = endpoint
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty());
+        result.insert(format!("has_{key}"), Value::Boolean(present));
     }
     Ok(result)
 }
@@ -130,6 +185,23 @@ pub fn apply(bytes: &[u8], patch: &str) -> io::Result<Vec<u8>> {
             "hostname" | "username" | "password" => value
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty() && !text.contains('\0')),
+            "tls_profile" => matches!(
+                value.as_str(),
+                Some(
+                    "chrome" | "chrome_canary" | "safari" | "firefox" | "okhttp" | "openssl" | "boringssl"
+                )
+            ),
+            "custom_sni" => value.as_str().is_some_and(|text| {
+                text.len() <= 253
+                    && !text.chars().any(char::is_whitespace)
+                    && !text.chars().any(char::is_control)
+            }),
+            "certificate" => value.as_str().is_some_and(valid_certificate),
+            "client_random" => value.as_str().is_some_and(valid_random),
+            "client_random_auth_key" => value
+                .as_str()
+                .is_some_and(|text| text.is_empty() || hex_value(text)),
+            "has_ipv6" => value.as_bool().is_some(),
             "addresses" => tokens(&value, false),
             "upstream_protocol" => matches!(value.as_str(), Some("http2" | "http3" | "auto")),
             "vpn_mode" => matches!(value.as_str(), Some("general" | "selective")),
@@ -189,6 +261,31 @@ mod tests {
             .unwrap();
         assert_eq!(document["endpoint"]["name"].as_str(), Some("Renamed"));
         assert_eq!(document["endpoint"]["password"].as_str(), Some("secret"));
+    }
+
+    #[test]
+    fn tls_edits_are_bounded_and_preserve_other_values() {
+        let original = crate::config_bytes::EXAMPLE.as_bytes();
+        let bytes = apply(
+            original,
+            "tls_profile = 'firefox'\ncustom_sni = 'example.org'\nhas_ipv6 = false\nclient_random = 'aabb/ffff'",
+        )
+        .unwrap();
+        let view = snapshot(&bytes).unwrap();
+        assert_eq!(view["tls_profile"].as_str(), Some("firefox"));
+        assert_eq!(view["has_ipv6"].as_bool(), Some(false));
+        assert_eq!(view["has_client_random"].as_bool(), Some(true));
+        assert!(!view.contains_key("client_random"));
+        for patch in [
+            "certificate = '/etc/shadow'",
+            "client_random_auth_key = 'zz'",
+            "client_random = 'aabb/ff'",
+            "tls_profile = 'unknown'",
+            "custom_sni = 'bad name'",
+            "has_ipv6 = 1",
+        ] {
+            assert!(apply(original, patch).is_err());
+        }
     }
 
     #[test]

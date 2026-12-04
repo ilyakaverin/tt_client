@@ -1,4 +1,6 @@
-//! Prefill the authorized editor with current profile settings.
+//! Profile editor aligned with the mobile connection form.
+use std::cell::RefCell;
+use std::io::Read;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -13,9 +15,6 @@ fn field(content: &gtk::Box, title: &str, secret: bool) -> Entry {
     entry.set_visibility(!secret);
     if secret {
         entry.set_input_purpose(gtk::InputPurpose::Password);
-    }
-    if secret {
-        entry.set_placeholder_text(Some("Stored password — leave blank to keep"));
     }
     content.append(&entry);
     entry
@@ -105,38 +104,427 @@ fn fill_bool(field: &gtk::DropDown, snapshot: &Table, key: &str) {
     }
 }
 
-pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed: Rc<dyn Fn()>) {
+fn string(snapshot: &Table, key: &str) -> String {
+    snapshot
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn flag(snapshot: &Table, key: &str) -> bool {
+    snapshot.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn list_text(snapshot: &Table, key: &str, separator: &str) -> String {
+    snapshot
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(separator)
+        })
+        .unwrap_or_default()
+}
+
+fn list_value(text: &str) -> Value {
+    Value::Array(
+        text.split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|part| !part.is_empty())
+            .map(|part| Value::String(part.into()))
+            .collect(),
+    )
+}
+
+fn form() -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(16);
     content.set_margin_bottom(16);
     content.set_margin_start(16);
     content.set_margin_end(16);
-    let notice = Label::new(Some(
-        "Current saved settings. Disconnect before saving changes to the selected profile.",
-    ));
-    notice.set_wrap(true);
-    notice.set_xalign(0.0);
-    content.append(&notice);
-    let profile_name = field(&content, "Profile name", false);
-    let hostname = field(&content, "Server hostname", false);
-    let addresses = field(&content, "Addresses (host:port, comma separated)", false);
+    content
+}
+
+fn window(parent: &Window, content: &gtk::Box, title: &str) -> Window {
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(content)
+        .build();
+    Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(true)
+        .destroy_with_parent(true)
+        .default_width(460)
+        .default_height(650)
+        .child(&scroll)
+        .build()
+}
+
+fn message(content: &gtk::Box, text: &str) -> Label {
+    let label = Label::new(Some(text));
+    label.set_wrap(true);
+    label.set_xalign(0.0);
+    content.append(&label);
+    label
+}
+
+fn add_choice(patch: &mut Table, key: &str, field: &gtk::DropDown, values: &[&str]) {
+    if let Some(value) = values.get(field.selected().wrapping_sub(1) as usize) {
+        patch.insert(key.into(), Value::String((*value).into()));
+    }
+}
+
+fn load_certificate(path: &std::path::Path) -> std::io::Result<String> {
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() || metadata.len() > 64 * 1024 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(64 * 1024 + 1)
+        .read_to_string(&mut text)?;
+    if text.len() > 64 * 1024 || !text.trim_start().starts_with("-----BEGIN CERTIFICATE-----") {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(text)
+}
+
+pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed: Rc<dyn Fn()>) {
+    let content = form();
+    let profile_name = field(&content, "Server name", false);
+    let addresses = field(&content, "Address", false);
+    let hostname = field(&content, "Domain name from server certificate", false);
     let username = field(&content, "Username", false);
     let password = field(&content, "Password", true);
-    let protocol_label = Label::new(Some("Protocol"));
-    protocol_label.set_xalign(0.0);
-    content.append(&protocol_label);
-    let protocol = gtk::DropDown::from_strings(&["Keep existing", "http2", "http3", "auto"]);
-    content.append(&protocol);
-    let warning = Label::new(Some(
-        "TLS certificate and SNI remain unchanged. Changing the server may require matching TLS settings.",
-    ));
-    warning.set_wrap(true);
-    warning.set_xalign(0.0);
-    content.append(&warning);
-    let routing = gtk::Expander::new(Some("Routing and DNS"));
-    let settings = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    password.set_placeholder_text(Some("Stored password — leave blank to keep"));
+    let reveal = gtk::CheckButton::with_label("Show new password");
+    content.append(&reveal);
+    let weak_password = password.downgrade();
+    reveal.connect_toggled(move |button| {
+        if let Some(password) = weak_password.upgrade() {
+            password.set_visibility(button.is_active());
+        }
+    });
+    let routing_profile = choice(
+        &content,
+        "Routing profile",
+        &["Current rules", "Default (VPN except TUN bypasses)"],
+    );
+    let routing_button = Button::with_label("Edit routing rules…");
+    content.append(&routing_button);
+    message(
+        &content,
+        "Default clears domain/IP exclusions and uses General mode. TUN routes remain unchanged.",
+    );
+    message(&content, "DNS server addresses, one per line");
+    let dns = gtk::TextView::new();
+    dns.set_wrap_mode(gtk::WrapMode::WordChar);
+    let dns_scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(70)
+        .child(&dns)
+        .build();
+    content.append(&dns_scroll);
+
+    let advanced = gtk::Expander::new(Some("Advanced"));
+    let extra = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let protocol = choice(
+        &extra,
+        "Protocol",
+        &["Keep existing", "HTTP/2", "QUIC", "Auto"],
+    );
+    let tls_values = [
+        "chrome",
+        "chrome_canary",
+        "safari",
+        "firefox",
+        "okhttp",
+        "openssl",
+        "boringssl",
+    ];
+    let tls = choice(
+        &extra,
+        "TLS fingerprint",
+        &[
+            "Keep existing",
+            "Chrome",
+            "Chrome Canary",
+            "Safari",
+            "Firefox",
+            "OkHttp",
+            "OpenSSL",
+            "BoringSSL",
+        ],
+    );
+    let sni = field(&extra, "Custom SNI", false);
+    let auth = choice(
+        &extra,
+        "TLS authentication type",
+        &["Client Random", "Client Random auth key"],
+    );
+    let random = field(&extra, "Client Random, hex sequence", true);
+    let auth_key = field(&extra, "Client Random auth key, hex sequence", true);
+    let random_label = random.prev_sibling();
+    let key_label = auth_key.prev_sibling();
+    let stored_auth = u32::from(flag(&snapshot, "has_client_random_auth_key"));
+    auth.set_selected(stored_auth);
+    random.set_placeholder_text(Some("Leave blank to keep stored value"));
+    auth_key.set_placeholder_text(Some("Leave blank to keep stored value"));
+    let clear_auth = gtk::CheckButton::with_label("Clear stored TLS authentication value");
+    extra.append(&clear_auth);
+    let weak_random = random.downgrade();
+    let weak_key = auth_key.downgrade();
+    let weak_random_label = random_label.as_ref().map(|label| label.downgrade());
+    let weak_key_label = key_label.as_ref().map(|label| label.downgrade());
+    let update_auth = move |selection: u32| {
+        if let Some(random) = weak_random.upgrade() {
+            random.set_visible(selection == 0);
+        }
+        if let Some(key) = weak_key.upgrade() {
+            key.set_visible(selection == 1);
+        }
+        if let Some(label) = weak_random_label.as_ref().and_then(|label| label.upgrade()) {
+            label.set_visible(selection == 0);
+        }
+        if let Some(label) = weak_key_label.as_ref().and_then(|label| label.upgrade()) {
+            label.set_visible(selection == 1);
+        }
+    };
+    update_auth(stored_auth);
+    auth.connect_selected_notify(move |field| update_auth(field.selected()));
+
+    let certificate = Rc::new(RefCell::new(None::<String>));
+    message(&extra, "Self-signed certificate, PEM file");
+    let certificate_status = message(
+        &extra,
+        if flag(&snapshot, "has_certificate") {
+            "Stored certificate"
+        } else {
+            "No certificate imported"
+        },
+    );
+    let import = Button::with_label("Import PEM…");
+    let remove = Button::with_label("Remove certificate");
+    extra.append(&import);
+    extra.append(&remove);
+    let ipv6 = gtk::CheckButton::with_label("Allow IPv6 connections via the server");
+    let stored_ipv6 = snapshot
+        .get("has_ipv6")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    ipv6.set_active(stored_ipv6);
+    extra.append(&ipv6);
+    advanced.set_child(Some(&extra));
+    content.append(&advanced);
+    let feedback = message(&content, "");
+    let save = Button::with_label("Save changes");
+    content.append(&save);
+    let dialog = window(parent, &content, &format!("Edit server — {name}"));
+
+    let stored_name = string(&snapshot, "name");
+    let display_name = if stored_name.is_empty() {
+        name
+    } else {
+        &stored_name
+    };
+    profile_name.set_text(display_name);
+    let display_name = display_name.to_owned();
+    hostname.set_text(&string(&snapshot, "hostname"));
+    addresses.set_text(&list_text(&snapshot, "addresses", ", "));
+    username.set_text(&string(&snapshot, "username"));
+    dns.buffer()
+        .set_text(&list_text(&snapshot, "dns_upstreams", "\n"));
+    sni.set_text(&string(&snapshot, "custom_sni"));
+    fill_choice(
+        &protocol,
+        &snapshot,
+        "upstream_protocol",
+        &["http2", "http3", "auto"],
+    );
+    fill_choice(&tls, &snapshot, "tls_profile", &tls_values);
+    if string(&snapshot, "tls_profile").is_empty() {
+        tls.set_selected(1);
+    }
+
+    {
+        let weak_dialog = dialog.downgrade();
+        let certificate = certificate.clone();
+        let status = certificate_status.clone();
+        import.connect_clicked(move |_| {
+            let Some(dialog) = weak_dialog.upgrade() else {
+                return;
+            };
+            let certificate = certificate.clone();
+            let status = status.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                let picker = gtk::FileDialog::builder()
+                    .title("Import PEM certificate")
+                    .build();
+                if let Ok(file) = picker.open_future(Some(&dialog)).await {
+                    match file.path().as_deref().map(load_certificate) {
+                        Some(Ok(text)) => {
+                            *certificate.borrow_mut() = Some(text);
+                            status.set_label("New certificate selected");
+                        }
+                        _ => status.set_label("Choose a local PEM certificate under 64 KiB."),
+                    }
+                }
+            });
+        });
+    }
+    {
+        let certificate = certificate.clone();
+        remove.connect_clicked(move |_| {
+            *certificate.borrow_mut() = Some(String::new());
+            certificate_status.set_label("Certificate will be removed on save");
+        });
+    }
+    {
+        let weak_dialog = dialog.downgrade();
+        let id = id.clone();
+        let on_changed = on_changed.clone();
+        routing_button.connect_clicked(move |_| {
+            let Some(dialog) = weak_dialog.upgrade() else {
+                return;
+            };
+            let id = id.clone();
+            let on_changed = on_changed.clone();
+            gtk::glib::MainContext::default().spawn_local(async move {
+                match crate::config_import::read(&id).await {
+                    Ok(snapshot) => open_routing(&dialog, id, snapshot, on_changed),
+                    Err(message) => gtk::AlertDialog::builder()
+                        .message(message)
+                        .modal(true)
+                        .build()
+                        .show(Some(&dialog)),
+                }
+            });
+        });
+    }
+
+    let weak_dialog = dialog.downgrade();
+    let weak_content = content.downgrade();
+    save.connect_clicked(move |_| {
+        let mut patch = Table::new();
+        let new_name = profile_name.text().trim().to_owned();
+        if new_name != display_name {
+            patch.insert("name".into(), Value::String(new_name));
+        }
+        for (key, value) in [
+            ("hostname", hostname.text().to_string()),
+            ("username", username.text().to_string()),
+        ] {
+            patch.insert(key.into(), Value::String(value));
+        }
+        if !password.text().is_empty() {
+            patch.insert("password".into(), Value::String(password.text().to_string()));
+        }
+        if addresses.text().as_str() != list_text(&snapshot, "addresses", ", ") {
+            patch.insert("addresses".into(), list_value(&addresses.text()));
+        }
+        let buffer = dns.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        if text.as_str() != list_text(&snapshot, "dns_upstreams", "\n") {
+            patch.insert("dns_upstreams".into(), list_value(&text));
+        }
+        add_choice(
+            &mut patch,
+            "upstream_protocol",
+            &protocol,
+            &["http2", "http3", "auto"],
+        );
+        if !(string(&snapshot, "tls_profile").is_empty() && tls.selected() == 1) {
+            add_choice(&mut patch, "tls_profile", &tls, &tls_values);
+        }
+        if sni.text().as_str() != string(&snapshot, "custom_sni") {
+            patch.insert("custom_sni".into(), Value::String(sni.text().to_string()));
+        }
+        if ipv6.is_active() != stored_ipv6 {
+            patch.insert("has_ipv6".into(), Value::Boolean(ipv6.is_active()));
+        }
+        let auth_selection = auth.selected();
+        let auth_value = if auth_selection == 0 {
+            random.text()
+        } else {
+            auth_key.text()
+        };
+        if clear_auth.is_active() {
+            for key in ["client_random", "client_random_auth_key"] {
+                patch.insert(key.into(), Value::String(String::new()));
+            }
+        } else if !auth_value.is_empty() {
+            let (active, inactive) = if auth_selection == 0 {
+                ("client_random", "client_random_auth_key")
+            } else {
+                ("client_random_auth_key", "client_random")
+            };
+            patch.insert(active.into(), Value::String(auth_value.to_string()));
+            patch.insert(inactive.into(), Value::String(String::new()));
+        } else if auth_selection != stored_auth {
+            feedback.set_label("Enter a new TLS authentication value or select Clear.");
+            return;
+        }
+        if let Some(value) = certificate.borrow().as_ref() {
+            patch.insert("certificate".into(), Value::String(value.clone()));
+        }
+        patch.retain(|key, value| snapshot.get(key) != Some(value));
+        if routing_profile.selected() == 1 {
+            patch.insert("vpn_mode".into(), Value::String("general".into()));
+            patch.insert("exclusions".into(), Value::Array(Vec::new()));
+        }
+        let (Some(dialog), Some(content)) = (weak_dialog.upgrade(), weak_content.upgrade()) else {
+            return;
+        };
+        submit(&dialog, &content, &feedback, &id, patch, on_changed.clone());
+    });
+    dialog.present();
+}
+
+fn submit(
+    dialog: &Window,
+    content: &gtk::Box,
+    feedback: &Label,
+    id: &str,
+    patch: Table,
+    on_changed: Rc<dyn Fn()>,
+) {
+    if patch.is_empty() {
+        feedback.set_label("No changes to save.");
+        return;
+    }
+    let Ok(text) = toml::to_string(&patch) else {
+        feedback.set_label("Cannot generate profile changes.");
+        return;
+    };
+    if text.len() > 128 * 1024 {
+        feedback.set_label("Profile changes are too large.");
+        return;
+    }
+    content.set_sensitive(false);
+    let dialog = dialog.clone();
+    let content = content.clone();
+    let feedback = feedback.clone();
+    let id = id.to_owned();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let result = crate::config_import::edit(&id, &text).await;
+        on_changed();
+        match result {
+            Ok(()) => dialog.close(),
+            Err(message) => {
+                feedback.set_label(message);
+                content.set_sensitive(true);
+            }
+        }
+    });
+}
+
+fn open_routing(parent: &Window, id: String, snapshot: Table, on_changed: Rc<dyn Fn()>) {
+    let content = form();
     let mode = choice(
-        &settings,
+        &content,
         "VPN mode",
         &[
             "Keep existing",
@@ -144,183 +532,56 @@ pub fn open(parent: &Window, id: String, name: &str, snapshot: Table, on_changed
             "Selective: only listed via VPN",
         ],
     );
-    let help = Label::new(Some(
-        "Lists: enable Replace to overwrite the entire list. Empty clears it. Use commas or new lines. Keep LAN exclusions unless intentionally changing them.",
-    ));
-    help.set_wrap(true);
-    help.set_xalign(0.0);
-    settings.append(&help);
-    let exclusions = ListField::new(&settings, "Replace domain/IP exclusions");
-    let included = ListField::new(&settings, "Replace included TUN routes (CIDR, nonempty)");
-    let excluded = ListField::new(&settings, "Replace excluded TUN routes (CIDR)");
-    let dns = ListField::new(&settings, "Replace endpoint DNS upstreams");
+    message(
+        &content,
+        "Enable Replace to edit a whole list. Empty clears it. Keep LAN exclusions unless intentionally changing them.",
+    );
+    let exclusions = ListField::new(&content, "Replace domain/IP exclusions");
+    let included = ListField::new(&content, "Replace included TUN routes (CIDR)");
+    let excluded = ListField::new(&content, "Replace excluded TUN routes (CIDR)");
     let choices = ["Keep existing", "Enabled", "Disabled"];
-    let kill = choice(&settings, "Kill switch", &choices);
-    let system_dns = choice(&settings, "Change system DNS (TUN)", &choices);
-    let early_ack = choice(&settings, "Domain matching: TCP early ACK", &choices);
-    let warning = Label::new(Some(
-        "Routing and DNS changes affect privacy. Selective mode sends unlisted traffic directly; disabling kill switch may expose traffic on failure. Empty DNS uses core defaults. TUN options require a TUN profile.",
-    ));
-    warning.set_wrap(true);
-    warning.set_xalign(0.0);
-    settings.append(&warning);
-    routing.set_child(Some(&settings));
-    content.append(&routing);
-    let feedback = Label::new(None);
-    feedback.set_wrap(true);
-    feedback.set_xalign(0.0);
-    content.append(&feedback);
-    let save = Button::with_label("Save changes");
-    content.append(&save);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&content)
-        .build();
-    let window = Window::builder()
-        .title(format!("Edit connection — {name}"))
-        .transient_for(parent)
-        .modal(true)
-        .destroy_with_parent(true)
-        .default_width(460)
-        .default_height(650)
-        .child(&scroll)
-        .build();
-
-    let stored_name = snapshot
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(name)
-        .to_owned();
-    profile_name.set_text(&stored_name);
-    hostname.set_text(
-        snapshot
-            .get("hostname")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    );
-    username.set_text(
-        snapshot
-            .get("username")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    );
-    if let Some(items) = snapshot.get("addresses").and_then(Value::as_array) {
-        let values: Vec<_> = items.iter().filter_map(Value::as_str).collect();
-        addresses.set_text(&values.join(", "));
-    }
-    fill_choice(
-        &protocol,
-        &snapshot,
-        "upstream_protocol",
-        &["http2", "http3", "auto"],
+    let kill = choice(&content, "Kill switch", &choices);
+    let system_dns = choice(&content, "Change system DNS (TUN)", &choices);
+    let early_ack = choice(&content, "Domain matching: TCP early ACK", &choices);
+    message(
+        &content,
+        "Selective mode sends unlisted traffic directly. Disabling kill switch can expose traffic on failure. Disconnect before saving the selected profile.",
     );
     fill_choice(&mode, &snapshot, "vpn_mode", &["general", "selective"]);
     exclusions.fill(&snapshot, "exclusions");
     included.fill(&snapshot, "included_routes");
     excluded.fill(&snapshot, "excluded_routes");
-    dns.fill(&snapshot, "dns_upstreams");
     fill_bool(&kill, &snapshot, "killswitch_enabled");
     fill_bool(&system_dns, &snapshot, "change_system_dns");
     fill_bool(&early_ack, &snapshot, "exclusions_tcp_early_ack_enabled");
-
-    let weak_window = window.downgrade();
+    let feedback = message(&content, "");
+    let save = Button::with_label("Save routing");
+    content.append(&save);
+    let dialog = window(parent, &content, "Routing rules");
+    let weak_dialog = dialog.downgrade();
     let weak_content = content.downgrade();
     save.connect_clicked(move |_| {
         let mut patch = Table::new();
-        let name = profile_name.text().trim().to_owned();
-        if name != stored_name {
-            if name.is_empty() || name.chars().count() > 120 {
-                feedback.set_label("Enter a profile name of 1–120 characters.");
-                return;
-            }
-            patch.insert("name".into(), Value::String(name));
-        }
-        if hostname.text().trim().is_empty() || username.text().is_empty() {
-            feedback.set_label("Hostname and username must not be empty.");
-            return;
-        }
-        for (key, value) in [
-            ("hostname", hostname.text().to_string()),
-            ("username", username.text().to_string()),
-            ("password", password.text().to_string()),
-        ] {
-            if !value.is_empty() {
-                patch.insert(key.into(), Value::String(value));
-            }
-        }
-        let addresses: Vec<Value> = addresses
-            .text()
-            .split(',')
-            .map(str::trim)
-            .filter(|part| !part.is_empty())
-            .map(|part| Value::String(part.to_owned()))
-            .collect();
-        if addresses.is_empty() {
-            feedback.set_label("Enter at least one address.");
-            return;
-        }
-        patch.insert("addresses".into(), Value::Array(addresses));
-        if let Some(value) =
-            ["http2", "http3", "auto"].get(protocol.selected().wrapping_sub(1) as usize)
-        {
-            patch.insert("upstream_protocol".into(), Value::String((*value).into()));
-        }
-        match mode.selected() {
-            1 => {
-                patch.insert("vpn_mode".into(), Value::String("general".into()));
-            }
-            2 => {
-                patch.insert("vpn_mode".into(), Value::String("selective".into()));
-            }
-            _ => {}
-        }
+        add_choice(&mut patch, "vpn_mode", &mode, &["general", "selective"]);
         exclusions.add(&mut patch, "exclusions");
         included.add(&mut patch, "included_routes");
         excluded.add(&mut patch, "excluded_routes");
-        dns.add(&mut patch, "dns_upstreams");
         add_bool(&mut patch, "killswitch_enabled", &kill);
         add_bool(&mut patch, "change_system_dns", &system_dns);
         add_bool(&mut patch, "exclusions_tcp_early_ack_enabled", &early_ack);
+        patch.retain(|key, value| snapshot.get(key) != Some(value));
         if patch
             .get("included_routes")
             .and_then(Value::as_array)
             .is_some_and(Vec::is_empty)
         {
-            feedback.set_label("Included TUN routes must not be empty.");
+            feedback.set_label("Included routes must not be empty.");
             return;
         }
-        patch.retain(|key, value| snapshot.get(key) != Some(value));
-        if patch.is_empty() {
-            feedback.set_label("No changes to save.");
-            return;
-        }
-        let Ok(text) = toml::to_string(&patch) else {
-            feedback.set_label("Cannot generate profile changes.");
+        let (Some(dialog), Some(content)) = (weak_dialog.upgrade(), weak_content.upgrade()) else {
             return;
         };
-        if text.len() > 16 * 1024 {
-            feedback.set_label("Profile changes are too large.");
-            return;
-        }
-        let (Some(window), Some(content)) = (weak_window.upgrade(), weak_content.upgrade()) else {
-            return;
-        };
-        content.set_sensitive(false);
-        let id = id.clone();
-        let on_changed = on_changed.clone();
-        let feedback = feedback.clone();
-        gtk::glib::MainContext::default().spawn_local(async move {
-            let result = crate::config_import::edit(&id, &text).await;
-            on_changed();
-            match result {
-                Ok(()) => window.close(),
-                Err(message) => {
-                    feedback.set_label(message);
-                    content.set_sensitive(true);
-                }
-            }
-        });
+        submit(&dialog, &content, &feedback, &id, patch, on_changed.clone());
     });
-    window.present();
+    dialog.present();
 }

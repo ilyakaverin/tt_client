@@ -102,8 +102,12 @@ async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
     if process.is_successful() {
         return Ok(());
     }
-    if process.has_exited() && process.exit_status() == 6 {
-        return Err("Disconnect the VPN before changing the selected profile.");
+    if process.has_exited() {
+        match process.exit_status() {
+            6 => return Err("Disconnect the VPN before changing the selected profile."),
+            4 => return Err("The helper rejected the profile data."),
+            _ => {}
+        }
     }
     Err("Profile change cancelled or failed. Refresh the profile list.")
 }
