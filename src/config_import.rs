@@ -10,8 +10,13 @@ use crate::config_bytes;
 pub const HELPER: &str = "/usr/libexec/trusttunnel-import-config";
 
 async fn read_file(file: &gio::File) -> Result<Vec<u8>, &'static str> {
-    if file.path().is_none() {
-        return Err("Select a local configuration file.");
+    let path = file.path().ok_or("Select a local configuration file.")?;
+    if !path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
+    {
+        return Err("Select a .toml configuration file.");
     }
     let info = file
         .query_info_future(
@@ -42,9 +47,7 @@ async fn read_file(file: &gio::File) -> Result<Vec<u8>, &'static str> {
         }
         bytes.extend_from_slice(chunk.as_ref());
     }
-    if !config_bytes::valid(&bytes) {
-        return Err("Select a non-empty UTF-8 configuration file.");
-    }
+    config_bytes::validate(&bytes)?;
     Ok(bytes)
 }
 
@@ -69,16 +72,27 @@ async fn install(bytes: Vec<u8>) -> Result<(), &'static str> {
     if process.is_successful() {
         return Ok(());
     }
-    if process.has_exited() && process.exit_status() == 3 {
-        return Err("A configuration already exists. Nothing was replaced.");
+    if process.has_exited() {
+        match process.exit_status() {
+            3 => return Err("A configuration already exists. Nothing was replaced."),
+            4 => return Err("The installer rejected the configuration."),
+            _ => {}
+        }
     }
     Err("Import cancelled or failed. No existing configuration was replaced.")
 }
 
 pub async fn choose_and_import(window: &ApplicationWindow) {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("TrustTunnel configuration (*.toml)"));
+    filter.add_suffix("toml");
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
         .title("Import first VPN configuration")
         .accept_label("Import")
+        .filters(&filters)
+        .default_filter(&filter)
         .modal(true)
         .build();
     let Ok(file) = dialog.open_future(Some(window)).await else {

@@ -28,9 +28,8 @@ fn verify_directory(path: &Path, private: bool) -> io::Result<()> {
 }
 
 fn publish(directory: &Path, bytes: &[u8], owner: u32) -> io::Result<()> {
-    if !config_bytes::valid(bytes) {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid input"));
-    }
+    config_bytes::validate(bytes)
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
     let temporary = directory.join(format!(".import-{}", std::process::id()));
     let destination = directory.join("client.toml");
     let mut file = OpenOptions::new()
@@ -81,6 +80,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => ExitCode::from(3),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => ExitCode::from(4),
         Err(_) => ExitCode::FAILURE,
     }
 }
@@ -119,11 +119,11 @@ mod tests {
     #[test]
     fn imports_once_with_private_permissions() {
         let dir = TestDirectory::new();
-        publish(&dir.0, b"[endpoint]\n", dir.owner()).unwrap();
+        publish(&dir.0, config_bytes::EXAMPLE.as_bytes(), dir.owner()).unwrap();
         let file = dir.0.join("client.toml");
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
         assert_eq!(
-            publish(&dir.0, b"replacement", dir.owner())
+            publish(&dir.0, config_bytes::EXAMPLE.replace("password = \"test\"", "password = \"other\"").as_bytes(), dir.owner())
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::AlreadyExists
@@ -133,12 +133,19 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_input_before_publishing() {
+        let dir = TestDirectory::new();
+        assert!(publish(&dir.0, b"not toml", dir.owner()).is_err());
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[test]
     fn never_follows_an_existing_destination_symlink() {
         let dir = TestDirectory::new();
         let target = dir.0.join("target");
         fs::write(&target, b"original").unwrap();
         symlink(&target, dir.0.join("client.toml")).unwrap();
-        assert!(publish(&dir.0, b"new", dir.owner()).is_err());
+        assert!(publish(&dir.0, config_bytes::EXAMPLE.as_bytes(), dir.owner()).is_err());
         assert_eq!(fs::read(target).unwrap(), b"original");
     }
 }

@@ -2,9 +2,18 @@
 
 The installed GUI's existing gear button opens a native file chooser.
 The GUI reads a local regular file with its normal user privileges.
-Maximum size is 4 MiB; nonempty UTF-8 without NUL is required. This checks
-transport bounds only, not TOML syntax, compatibility, external paths or
-server credentials. Only import a trusted, self-contained configuration.
+The picker filters .toml files, and the GUI checks the filename suffix
+(case insensitive), size (4 MiB), nonempty UTF-8 without NUL, TOML syntax,
+and basic client structure before requesting authorization. Both binaries
+use the same parse-only toml crate and validator. The privileged helper
+repeats content validation before writing. Required endpoint fields and
+listener selection are based on TrustTunnelClient v1.3.0 config.cpp and
+setup wizard templates. Some checks are deliberately stricter (e.g. all
+addresses must be nonempty strings). The original bytes are preserved.
+This is not full core validation: optional field types, certificate,
+address syntax, routes, external resources, credentials and connectivity
+are not comprehensively verified. Only import trusted, self-contained
+configurations. Raw parser diagnostics may contain secrets and are not shown.
 The selected file remains untouched.
 
 The GUI invokes a root-owned, one-shot helper at the fixed absolute path
@@ -21,18 +30,20 @@ directory or its ancestors. The helper exits after the operation. No VPN
 start, stop, or restart is performed by import.
 
 This is an initial-import-only implementation. Replacement, backup,
-profile switching, schema validation, deep links and missing-config UI
+profile switching, full core schema validation, deep links and missing-config UI
 state are intentionally deferred. A failure after publication can mean the
 file was installed but durability/cleanup could not be confirmed.
 Do not delete a working configuration to test first import on the host.
 
-Tests exercise basic transport bounds, private permissions, no-clobber
+Tests exercise transport bounds, TOML syntax, required client fields,
+private permissions, no-clobber
 and destination symlinks in temporary directories. Fedora CI must compile
 both binaries, run the tests and package the helper and policy. Real
 pkexec/Polkit, authentication cancellation, SELinux labels, first import
 and runtime compatibility require a disposable desktop VM test. The
 existing manual or packaged VPN must not be interrupted by the upgrade.
 
-No new Rust dependency; GTK 4.10 feature enables FileDialog/AlertDialog.
-GUI package version 0.1.1; core package unchanged. The raw GUI archive
+The parse-only toml dependency avoids a hand-written parser or external
+interpreter; it is compiled into the binaries. GTK 4.10 feature enables
+FileDialog/AlertDialog. GUI package version 0.1.2; core package unchanged. The raw GUI archive
 does not ship the privileged helper; the RPM is required for import.
