@@ -2,15 +2,38 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <action id="io.github.ilyakaverin.TrustTunnelGui.import-config">
-    <description>Change TrustTunnel VPN profiles</description>
-    <message>Administrator authentication is required to change VPN profiles</message>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.save-profile">
+    <description>Save a new TrustTunnel VPN profile</description>
+    <message>Administrator authentication is required to save VPN profiles</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">save</annotate>
+  </action>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.delete-profile">
+    <description>Delete TrustTunnel VPN profiles</description>
+    <message>Administrator authentication is required to delete VPN profiles</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">delete</annotate>
+  </action>
+  <action id="io.github.ilyakaverin.TrustTunnelGui.select-profile">
+    <description>Select a saved TrustTunnel VPN profile</description>
+    <message>Administrator authentication is required to select VPN profiles</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/trusttunnel-import-config</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">select</annotate>
   </action>
   <action id="io.github.ilyakaverin.TrustTunnelGui.list-profiles">
     <description>List TrustTunnel VPN profile names</description>

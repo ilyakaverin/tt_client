@@ -183,7 +183,7 @@ fn run() -> io::Result<u8> {
         }
         return delete(directory, &profiles, id.trim());
     }
-    if !args.is_empty() {
+    if args.len() != 1 || args[0] != "save" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut bytes = Vec::new();
@@ -191,6 +191,8 @@ fn run() -> io::Result<u8> {
         .lock()
         .take((config_bytes::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
+    let bytes = config_bytes::normalize_generated(&bytes)
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
     match publish(directory, &bytes, 0) {
         Ok(()) => return Ok(0),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}

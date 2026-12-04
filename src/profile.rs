@@ -111,38 +111,9 @@ impl Profile {
             endpoint.insert(key.into(), Value::Boolean(value));
         }
 
-        // Match the reviewed upstream wizard defaults for system-wide TUN.
-        let mut tun = Table::new();
-        tun.insert(
-            "included_routes".into(),
-            strings(&["0.0.0.0/0".into(), "2000::/3".into()]),
-        );
-        tun.insert(
-            "excluded_routes".into(),
-            strings(&[
-                "0.0.0.0/8".into(),
-                "10.0.0.0/8".into(),
-                "169.254.0.0/16".into(),
-                "172.16.0.0/12".into(),
-                "192.168.0.0/16".into(),
-                "224.0.0.0/3".into(),
-            ]),
-        );
-        tun.insert("change_system_dns".into(), Value::Boolean(true));
-        tun.insert("mtu_size".into(), Value::Integer(1350));
-        let mut listener = Table::new();
-        listener.insert("tun".into(), Value::Table(tun));
-
-        let mut config = Table::new();
-        config.insert("loglevel".into(), Value::String("info".into()));
-        config.insert("vpn_mode".into(), Value::String("general".into()));
-        config.insert("killswitch_enabled".into(), Value::Boolean(true));
-        config.insert("exclusions".into(), Value::Array(Vec::new()));
-        config.insert("endpoint".into(), Value::Table(endpoint));
-        config.insert("listener".into(), Value::Table(listener));
+        let config = crate::config_bytes::generated_config(endpoint);
         let text = toml::to_string(&config).map_err(|_| "Cannot generate configuration.")?;
-        crate::config_bytes::validate(text.as_bytes())?;
-        Ok(text.into_bytes())
+        crate::config_bytes::normalize_generated(text.as_bytes())
     }
 }
 

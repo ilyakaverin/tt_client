@@ -12,6 +12,7 @@ pub async fn install(bytes: Vec<u8>) -> Result<&'static str, &'static str> {
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
         OsStr::new(HELPER),
+        OsStr::new("save"),
     ];
     let process = gio::Subprocess::newv(
         &args,

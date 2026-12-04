@@ -174,7 +174,8 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
     form.set_margin_start(20);
     form.set_margin_end(20);
 
-    let link = entry(&form, "TrustTunnel link (tt://)", true);
+    let link = entry(&form, "TrustTunnel link (tt://)", false);
+    link.set_tooltip_text(Some("The link may contain VPN credentials. Do not share it."));
     link.set_placeholder_text(Some("Paste a link or enter the fields below"));
     let decode = Button::with_label("Load from link");
     form.append(&decode);
@@ -213,7 +214,6 @@ pub fn open(parent: &impl IsA<Window>, on_saved: impl Fn() + 'static) {
         decode.connect_clicked(move |_| match Profile::from_link(&link.text()) {
             Ok(profile) => {
                 fields.fill(&profile);
-                link.set_text("");
                 if profile.skip_verification {
                     feedback.set_label("Warning: this link disables certificate verification. Review Advanced settings.");
                 } else {
