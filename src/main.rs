@@ -28,6 +28,7 @@ struct ConnectionView {
     status: Label,
     profiles: gtk::Box,
     settings: Button,
+    disconnect: Button,
     feedback: Label,
 }
 
@@ -57,6 +58,11 @@ impl ConnectionView {
         self.settings.set_sensitive(
             pending.is_none() && std::path::Path::new(config_import::HELPER).is_file(),
         );
+        // Independent of the profile list, which can be unavailable while
+        // an interrupted change waits for the service to stop.
+        self.disconnect
+            .set_visible(service == ServiceState::RunningUnverified);
+        self.disconnect.set_sensitive(pending.is_none());
         let mut row = self.profiles.first_child();
         while let Some(widget) = row {
             if widget.has_css_class("tt-current-profile") {
@@ -141,13 +147,28 @@ impl ConnectionView {
                 "Switching VPN profile…"
             },
         ));
-        self.feedback.set_visible(false);
-        self.render();
         let id = item.id.clone();
         let selected = item.selected_connection.clone();
+        self.run(async move { change_connection(&id, selected.as_deref(), requested).await });
+    }
+
+    fn disconnect(self: &Rc<Self>) {
+        if self.pending.get().is_some() || self.service.get() != ServiceState::RunningUnverified {
+            return;
+        }
+        self.pending.set(Some("Stopping service…"));
+        self.run(disconnect());
+    }
+
+    fn run(
+        self: &Rc<Self>,
+        operation: impl std::future::Future<Output = Result<(), String>> + 'static,
+    ) {
+        self.feedback.set_visible(false);
+        self.render();
         let view = self.clone();
         gtk::glib::MainContext::default().spawn_local(async move {
-            let result = change_connection(&id, selected.as_deref(), requested).await;
+            let result = operation.await;
             view.service.set(
                 systemd::current_state()
                     .await
@@ -162,6 +183,18 @@ impl ConnectionView {
             view.render();
         });
     }
+}
+
+async fn disconnect() -> Result<(), String> {
+    let service = systemd::current_state()
+        .await
+        .map_err(|error| format!("Cannot check the VPN service: {error}"))?;
+    if service.action() != Some(Operation::Stop) {
+        return Err("The VPN service state changed.".into());
+    }
+    systemd::request(Operation::Stop)
+        .await
+        .map_err(|error| format!("Could not stop the VPN: {error}"))
 }
 
 async fn change_connection(
@@ -304,9 +337,16 @@ fn build_ui(app: &Application) {
     settings.set_tooltip_text(Some("Manage VPN profiles"));
     settings.set_sensitive(std::path::Path::new(config_import::HELPER).is_file());
 
+    let disconnect = Button::from_icon_name("system-shutdown-symbolic");
+    disconnect.add_css_class("tt-settings");
+    disconnect.set_tooltip_text(Some("Disconnect VPN"));
+    disconnect.update_property(&[gtk::accessible::Property::Label("Disconnect VPN")]);
+    disconnect.set_visible(false);
+
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     footer.add_css_class("tt-footer");
     footer.append(&core_status);
+    footer.append(&disconnect);
     footer.append(&settings);
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -341,9 +381,16 @@ fn build_ui(app: &Application) {
         status,
         profiles,
         settings: settings.clone(),
+        disconnect: disconnect.clone(),
         feedback,
     });
     view.render();
+    let weak_view = Rc::downgrade(&view);
+    disconnect.connect_clicked(move |_| {
+        if let Some(view) = weak_view.upgrade() {
+            view.disconnect();
+        }
+    });
     let changed: Rc<dyn Fn()> = {
         let view = Rc::downgrade(&view);
         Rc::new(move || {
