@@ -32,6 +32,9 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.17 simplifies the VPN profiles window. Connections are chosen
+  in the main window; saved profiles use labeled pencil and trash
+  icon buttons for management. Deletion retains its confirmation.
 - GUI 0.2.16 uses `packaging/desktop/pic.jpg` as the source for its
   installed PNG icon. The heart stays visible and pulses for the active
   unit. The internal unverified state still represents systemd lifecycle
@@ -163,7 +166,7 @@ GUI-only update using the verified artifacts.
 | Native GUI, version footer and controls | src/main.rs, src/state.rs, src/core_package.rs |
 | Asynchronous unit lifecycle via systemd D-Bus | src/systemd.rs |
 | On-demand historical endpoint evidence | src/endpoint_evidence.rs, scripts/endpoint-evidence.sh |
-| Profile list, selection, deletion, edit entry | src/profile_manager.rs, src/profile_inventory.rs |
+| Profile management and inventory | src/profile_manager.rs, src/profile_inventory.rs |
 | New profile, local static tt:// decoding | src/profile_dialog.rs, src/profile.rs |
 | Mobile-aligned edit and routing modal | src/profile_edit.rs |
 | Narrow patch and snapshot validation | src/profile_patch.rs, src/config_bytes.rs |

@@ -34,9 +34,10 @@ Communicate with the maintainer in Russian.
   Keep visible tt:// import and masked password. PEM support stays,
   but desktop PEM testing is not a priority. Routing rules belong in a
   separate editor; named reusable routing profiles are the next feature.
-- Select closes profile-manager window only on success; never auto-connect.
-  Editing or selecting the active configuration must enforce stopped
-  service constraints in the privileged helper, not only in the GUI.
+- Connect or switch a VPN only from an explicit profile click in the main
+  window. Keep profile management distinct from connecting. Editing or
+  selecting the active configuration must enforce stopped service
+  constraints in the privileged helper.
 
 ## Privilege and data boundaries
 

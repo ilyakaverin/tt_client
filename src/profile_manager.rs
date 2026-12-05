@@ -6,22 +6,11 @@ use gtk::{ApplicationWindow, Button, Label, Window};
 
 type Changed = Rc<dyn Fn()>;
 
-fn selection_notice(parent: &Window, message: &str) {
-    let label = Label::new(Some(message));
-    label.set_wrap(true);
-    label.set_margin_top(20);
-    label.set_margin_bottom(20);
-    label.set_margin_start(20);
-    label.set_margin_end(20);
-    let notice = Window::builder()
-        .title("Cannot select profile")
-        .transient_for(parent)
-        .modal(true)
-        .destroy_with_parent(true)
-        .default_width(320)
-        .child(&label)
-        .build();
-    notice.present();
+fn profile_action(icon: &str, description: &str) -> Button {
+    let button = Button::from_icon_name(icon);
+    button.set_tooltip_text(Some(description));
+    button.update_property(&[gtk::accessible::Property::Label(description)]);
+    button
 }
 
 fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed) {
@@ -57,64 +46,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                     label.set_xalign(0.0);
                     label.set_hexpand(true);
                     row.append(&label);
-                    if !current {
-                        let select = Button::with_label("Select");
-                        row.append(&select);
-                        let id = item.id.clone();
-                        let weak_window = window.downgrade();
-                        let weak_list = list.downgrade();
-                        let weak_feedback = feedback.downgrade();
-                        let changed = changed.clone();
-                        select.connect_clicked(move |_| {
-                            let (Some(window), Some(list), Some(feedback)) = (
-                                weak_window.upgrade(),
-                                weak_list.upgrade(),
-                                weak_feedback.upgrade(),
-                            ) else {
-                                return;
-                            };
-                            let id = id.clone();
-                            let changed = changed.clone();
-                            list.set_sensitive(false);
-                            gtk::glib::MainContext::default().spawn_local(async move {
-                                use crate::state::ServiceState;
-                                match crate::systemd::current_state().await {
-                                    Ok(ServiceState::Inactive | ServiceState::Failed) => {}
-                                    Ok(
-                                        ServiceState::Starting
-                                        | ServiceState::RunningUnverified
-                                        | ServiceState::Stopping
-                                        | ServiceState::Busy,
-                                    ) => {
-                                        list.set_sensitive(true);
-                                        selection_notice(
-                                            &window,
-                                            "Disconnect the VPN before selecting another profile.",
-                                        );
-                                        return;
-                                    }
-                                    _ => {
-                                        list.set_sensitive(true);
-                                        selection_notice(
-                                            &window,
-                                            "Cannot verify that the VPN is stopped.",
-                                        );
-                                        return;
-                                    }
-                                }
-                                let result = crate::config_import::select(&id).await;
-                                changed();
-                                match result {
-                                    Ok(()) => window.close(),
-                                    Err(message) => {
-                                        feedback.set_label(message);
-                                        refresh(&list, &window, &feedback, changed);
-                                    }
-                                }
-                            });
-                        });
-                    }
-                    let edit = Button::with_label("Edit");
+                    let edit = profile_action("document-edit-symbolic", "Edit profile");
                     row.append(&edit);
                     let edit_id = item.id.clone();
                     let weak_window = window.downgrade();
@@ -178,7 +110,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             }
                         });
                     });
-                    let remove = Button::with_label("Delete");
+                    let remove = profile_action("user-trash-symbolic", "Delete profile");
                     row.append(&remove);
                     list.append(&row);
 
