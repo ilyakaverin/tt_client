@@ -32,8 +32,8 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
-- GUI 0.2.16 uses the maintainer's pic.jpg as the source for its
-  installed icon. The heart stays visible and pulses for the active
+- GUI 0.2.16 uses `packaging/desktop/pic.jpg` as the source for its
+  installed PNG icon. The heart stays visible and pulses for the active
   unit. The internal unverified state still represents systemd lifecycle
   only. Local Fedora checks, 50 tests, RPM validation, and an isolated
   GTK status check passed.
