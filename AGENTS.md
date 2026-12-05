@@ -1,7 +1,8 @@
 # Agent instructions — TrustTunnel GUI
 
 Read PROJECT_STATUS.md and ROADMAP.md before making changes. Consult README.md,
-docs/adr, the relevant acceptance notes and the actual source. Older ADRs and
+docs/maintainer-guide.md, docs/adr, the relevant acceptance notes and the
+actual source. Older ADRs and
 acceptance notes describe historical stages; their implementation-status labels
 are not authoritative today. Verify current main, installed versions and CI.
 Communicate with the maintainer in Russian.
