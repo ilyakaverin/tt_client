@@ -1,8 +1,9 @@
 tt_client is an independent GTK4 desktop GUI for the official TrustTunnel
 core. This preview targets Fedora 44 x86_64 with GNOME on Wayland.
-The application has a new heart icon. The main window shows a heart
-alongside **Service running** when systemd reports that the VPN service
-is active. The status tracks the service lifecycle.
+The application has a new heart icon. The heart beside the main-window
+status pulses while systemd reports that the VPN service is active.
+It stays visible and still when the service is stopped. The status
+tracks the service lifecycle.
 
 ## Install
 

@@ -26,7 +26,6 @@ struct ConnectionView {
     refresh_generation: Cell<u64>,
     name: Label,
     status: Label,
-    status_icon: gtk::Stack,
     profiles: gtk::Box,
     settings: Button,
     feedback: Label,
@@ -40,23 +39,16 @@ impl ConnectionView {
             "tt-pending"
         } else {
             match service {
-                ServiceState::Starting
-                | ServiceState::Stopping
-                | ServiceState::Busy
-                | ServiceState::RunningUnverified => "tt-pending",
+                ServiceState::Starting | ServiceState::Stopping | ServiceState::Busy => {
+                    "tt-pending"
+                }
+                ServiceState::RunningUnverified => "tt-active",
                 ServiceState::Failed | ServiceState::Unavailable => "tt-error",
                 _ => "tt-neutral",
             }
         };
         self.status
             .set_label(pending.unwrap_or_else(|| service.label()));
-        self.status_icon.set_visible_child_name(
-            if pending.is_none() && service == ServiceState::RunningUnverified {
-                "heart"
-            } else {
-                "dot"
-            },
-        );
         if let Some(row) = self.status.parent() {
             row.set_css_classes(&["tt-status", tone]);
         }
@@ -258,22 +250,13 @@ fn build_ui(app: &Application) {
     status.set_hexpand(true);
     status.add_css_class("tt-status-label");
 
-    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    dot.set_size_request(8, 8);
-    dot.set_valign(gtk::Align::Center);
-    dot.set_halign(gtk::Align::Center);
-    dot.add_css_class("tt-dot");
-
     let heart = Label::new(Some("♥"));
+    heart.set_valign(gtk::Align::Center);
     heart.add_css_class("tt-heart");
-    let status_icon = gtk::Stack::new();
-    status_icon.set_valign(gtk::Align::Center);
-    status_icon.add_named(&dot, Some("dot"));
-    status_icon.add_named(&heart, Some("heart"));
 
     let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     status_row.set_halign(gtk::Align::Fill);
-    status_row.append(&status_icon);
+    status_row.append(&heart);
     status_row.append(&status);
 
     let core_status = Label::new(Some(concat!(
@@ -356,7 +339,6 @@ fn build_ui(app: &Application) {
         refresh_generation: Cell::new(0),
         name: profile_name,
         status,
-        status_icon,
         profiles,
         settings: settings.clone(),
         feedback,
