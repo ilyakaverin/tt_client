@@ -46,10 +46,9 @@ GUI as root or let tests mutate real VPN configuration. See
 
 ## Install on Fedora 44 x86_64
 
-The verified development build is GUI **0.2.14** with core **1.3.0**.
-Download and unpack the needed ZIP artifacts into the same directory.
-[GUI RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47424521213/artifacts/15890228073)
-· [Core RPM](https://github.com/ilyakaverin/tt_client/actions/runs/47334205375/artifacts/15840346671).
+The verified development build is GUI **0.2.15** with core **1.3.0**.
+Download the RPMs and SHA256SUMS directly from the
+[tt_client 0.2.15 public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.15).
 
 ### First installation
 
@@ -58,7 +57,7 @@ the core. Launch **tt_client** from the application menu as your desktop
 user.
 
 ```bash
-sudo dnf install ./trusttunnel-core-1.3.0-1.fc44.x86_64.rpm ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm
+sudo dnf install ./trusttunnel-core-1.3.0-1.fc44.x86_64.rpm ./trusttunnel-gui-0.2.15-1.fc44.x86_64.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
@@ -69,15 +68,15 @@ If the compatible core is already installed, update only the GUI.
 
 ```bash
 pkill -x trusttunnel-gui || true
-sudo dnf install ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm
+sudo dnf install ./trusttunnel-gui-0.2.15-1.fc44.x86_64.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
 
-Use `sudo dnf reinstall ./trusttunnel-gui-0.2.14-1.fc44.x86_64.rpm`
+Use `sudo dnf reinstall ./trusttunnel-gui-0.2.15-1.fc44.x86_64.rpm`
 to install a corrected RPM of the same version. Installation leaves
-starting and enabling the VPN to the user. The CI RPMs are unsigned
-development packages. Keep an older working GUI RPM if you need the
+starting and enabling the VPN to the user. The preview RPMs are unsigned. The release includes
+SHA-256 checksums with a GitHub provenance attestation. Keep an older working GUI RPM if you need the
 option to return to that version.
 
 ### Return to GUI 0.2.13
@@ -94,7 +93,7 @@ rpm -q trusttunnel-gui trusttunnel-core
 /usr/bin/trusttunnel-gui
 ```
 
-To return to 0.2.14, follow the GUI update steps above with that RPM.
+To update again, follow the GUI update steps above with the current RPM.
 
 ## Resource measurements
 

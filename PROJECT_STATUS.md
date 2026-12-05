@@ -33,6 +33,11 @@ GUI-only update using the verified artifacts.
 ## Current versions and build status
 
 - GUI 0.2.15 renames the main window and launcher to tt_client.
+  The [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.15)
+  includes both Fedora 44 x86_64 RPMs and attested checksums.
+  The [Fedora build](https://github.com/ilyakaverin/tt_client/actions/runs/47450967539)
+  and [release job](https://github.com/ilyakaverin/tt_client/actions/runs/47451936479)
+  succeeded. Both publicly downloaded RPMs matched SHA256SUMS.
   The project uses Apache-2.0 and the GUI RPM includes the license and
   bundled Rust notices. The public prerelease workflow uses a successful
   same-commit Fedora GUI build and the independently verified core 1.3.0
