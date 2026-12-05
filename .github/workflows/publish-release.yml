@@ -2,14 +2,14 @@ name: Publish tt_client release
 
 on:
   push:
-    tags: ['v0.2.17']
+    tags: ['v0.2.18']
 
 permissions: {}
 
 env:
   CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
-  GUI_RPM: trusttunnel-gui-0.2.17-1.fc44.x86_64.rpm
-  INSTALL_ZIP: tt_client-0.2.17-fedora44-x86_64.zip
+  GUI_RPM: trusttunnel-gui-0.2.18-1.fc44.x86_64.rpm
+  INSTALL_ZIP: tt_client-0.2.18-fedora44-x86_64.zip
 
 jobs:
   publish:
@@ -28,18 +28,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch the verified Fedora RPMs
         run: |
           set -euo pipefail
-          commit=$(git rev-parse HEAD)
-          gui_run=$(gh api "repos/$GH_REPO/actions/workflows/fedora.yml/runs?head_sha=$commit&branch=main&event=push&status=success" \
-            --jq ".workflow_runs | map(select(.head_sha == \"$commit\" and .conclusion == \"success\")) | first | .id // empty")
+          # Use the newest successful main build whose inputs match the tag.
+          # Documentation and release-workflow commits do not trigger it.
+          read -r gui_run gui_sha < <(gh api "repos/$GH_REPO/actions/workflows/fedora.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion == "success") | "\(.id) \(.head_sha)"')
           test -n "$gui_run"
+          git merge-base --is-ancestor "$gui_sha" HEAD
+          git diff --quiet "$gui_sha" HEAD -- src Cargo.toml Cargo.lock LICENSE THIRD_PARTY_LICENSES \
+            .cargo build.rs rustfmt.toml .rustfmt.toml 'rust-toolchain*' \
+            packaging/desktop packaging/polkit packaging/systemd \
+            packaging/rpm/trusttunnel-gui.spec .github/workflows/fedora.yml
+          echo "GUI RPM from Fedora build $gui_run at $gui_sha"
           gh run download "$gui_run" --name experimental-gui-rpm-x86_64 --dir release
           gh release download v0.2.15 --pattern "$CORE_RPM" --dir release
           cd release
           printf '%s  %s\n' "$CORE_SHA256" "$CORE_RPM" | sha256sum -c
+          test -f "$GUI_RPM"
           sha256sum "$GUI_RPM" "$CORE_RPM" > SHA256SUMS
           python3 -m zipfile -c "$INSTALL_ZIP" "$GUI_RPM" "$CORE_RPM" SHA256SUMS
       - name: Sign release checksum provenance
@@ -52,5 +61,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS "release/$INSTALL_ZIP" \
             --verify-tag --draft --prerelease \
-            --title "tt_client 0.2.17" --notes-file docs/release-0.2.17.md
+            --title "tt_client 0.2.18" --notes-file docs/release-0.2.18.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
