@@ -102,7 +102,7 @@ jobs:
       - name: Build experimental GUI RPM
         run: |
           version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
-          test "$version" = 0.2.15
+          test "$version" = 0.2.16
           useradd --create-home rpm-builder
           runuser -u rpm-builder -- mkdir -p /home/rpm-builder/rpmbuild/SOURCES
           stage=$(mktemp -d)

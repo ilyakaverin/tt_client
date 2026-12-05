@@ -50,6 +50,11 @@
     background-color: #b43c3c;
 }
 
+.tt-window .tt-heart {
+    color: #b02c4d;
+    font-size: 15px;
+}
+
 .tt-window .tt-feedback {
     font-size: 12px;
     color: #a32f2f;

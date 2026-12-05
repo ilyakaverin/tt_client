@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.2.15
+Version:        0.2.16
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 License:        Apache-2.0 AND MIT AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception)
@@ -39,8 +39,8 @@ install -D -m 0644 packaging/polkit/io.github.ilyakaverin.TrustTunnelGui.policy 
     %{buildroot}%{_datadir}/polkit-1/actions/io.github.ilyakaverin.TrustTunnelGui.policy
 install -D -m 0644 packaging/desktop/io.github.ilyakaverin.TrustTunnelGui.desktop \
     %{buildroot}%{_datadir}/applications/io.github.ilyakaverin.TrustTunnelGui.desktop
-install -D -m 0644 packaging/desktop/io.github.ilyakaverin.TrustTunnelGui.svg \
-    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.github.ilyakaverin.TrustTunnelGui.svg
+install -D -m 0644 packaging/desktop/io.github.ilyakaverin.TrustTunnelGui.png \
+    %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/io.github.ilyakaverin.TrustTunnelGui.png
 install -D -m 0644 packaging/systemd/trusttunnel.service \
     %{buildroot}%{_unitdir}/trusttunnel.service
 install -D -m 0644 packaging/polkit/49-trusttunnel.rules \
@@ -70,7 +70,7 @@ fi
 %{_libexecdir}/trusttunnel-list-profiles
 %{_datadir}/polkit-1/actions/io.github.ilyakaverin.TrustTunnelGui.policy
 %{_datadir}/applications/io.github.ilyakaverin.TrustTunnelGui.desktop
-%{_datadir}/icons/hicolor/scalable/apps/io.github.ilyakaverin.TrustTunnelGui.svg
+%{_datadir}/icons/hicolor/512x512/apps/io.github.ilyakaverin.TrustTunnelGui.png
 %{_unitdir}/trusttunnel.service
 %{_datadir}/polkit-1/rules.d/49-trusttunnel.rules
 %dir %attr(0700,root,root) %{_sysconfdir}/trusttunnel

@@ -32,6 +32,11 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.16 uses the maintainer's pic.jpg as the source for its
+  installed icon. The main status shows a heart and Service running
+  for the active unit; the internal unverified state still represents
+  systemd lifecycle only. Local Fedora checks, 50 tests, RPM validation,
+  and an isolated GTK status check passed.
 - GUI 0.2.15 renames the main window and launcher to tt_client.
   The [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.15)
   includes both Fedora 44 x86_64 RPMs and attested checksums.

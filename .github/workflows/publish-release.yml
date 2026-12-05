@@ -2,7 +2,7 @@ name: Publish tt_client release
 
 on:
   push:
-    tags: ['v0.2.15']
+    tags: ['v0.2.16']
 
 permissions: {}
 
@@ -19,10 +19,9 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      CORE_RUN: '47334205375'
       CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
       CORE_SHA256: e7d1509f2685aedc6fb1a50f7eddffa476ee8ff16bc48cd3348bfa5299a11348
-      GUI_RPM: trusttunnel-gui-0.2.15-1.fc44.x86_64.rpm
+      GUI_RPM: trusttunnel-gui-0.2.16-1.fc44.x86_64.rpm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,9 +33,8 @@ jobs:
           gui_run=$(gh api "repos/$GH_REPO/actions/workflows/fedora.yml/runs?head_sha=$commit&branch=main&event=push&status=success" \
             --jq ".workflow_runs | map(select(.head_sha == \"$commit\" and .conclusion == \"success\")) | first | .id // empty")
           test -n "$gui_run"
-          test "$(gh api "repos/$GH_REPO/actions/runs/$CORE_RUN" --jq .conclusion)" = success
           gh run download "$gui_run" --name experimental-gui-rpm-x86_64 --dir release
-          gh run download "$CORE_RUN" --name experimental-core-rpm-x86_64 --dir release
+          gh release download v0.2.15 --pattern "$CORE_RPM" --dir release
           cd release
           printf '%s  %s\n' "$CORE_SHA256" "$CORE_RPM" | sha256sum -c
           sha256sum "$GUI_RPM" "$CORE_RPM" > SHA256SUMS
@@ -50,5 +48,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS \
             --verify-tag --draft --prerelease \
-            --title "tt_client 0.2.15" --notes-file docs/release-0.2.15.md
+            --title "tt_client 0.2.16" --notes-file docs/release-0.2.16.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
