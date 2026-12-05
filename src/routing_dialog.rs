@@ -1,7 +1,9 @@
 //! Routing choices shared by the new and existing VPN profile forms.
 use gtk::prelude::*;
 use gtk::{Button, DropDown, Label, TextView, Window};
-use trusttunnel_gui::routing::{Assignment, Catalog, DefaultRoute, Ruleset};
+use trusttunnel_gui::routing::{
+    Assignment, Catalog, DefaultRoute, Ruleset, destination_for_display, destination_to_ascii,
+};
 
 pub fn selector(
     form: &gtk::Box,
@@ -56,8 +58,16 @@ fn lines(view: &TextView) -> Vec<String> {
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .map(str::to_owned)
+        .map(|line| destination_to_ascii(line).unwrap_or_else(|| line.to_owned()))
         .collect()
+}
+
+fn show_lines(view: &TextView, rules: &[String]) {
+    let text: Vec<_> = rules
+        .iter()
+        .map(|rule| destination_for_display(rule))
+        .collect();
+    view.buffer().set_text(&text.join("\n"));
 }
 
 pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
@@ -102,7 +112,7 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
     let mode = DropDown::from_strings(&["Through the VPN", "Directly, bypassing the VPN"]);
     content.append(&mode);
     let format = Label::new(Some(
-        "Enter one domain, IP address, or network (CIDR) per line.",
+        "Enter one domain (for example *.рф), IP address, or network (CIDR) per line.",
     ));
     format.set_xalign(0.0);
     format.set_wrap(true);
@@ -168,11 +178,8 @@ pub fn open(parent: &Window, catalog: Catalog, has_current: bool) -> Window {
             mode.set_selected(u32::from(
                 selected.is_some_and(|rule| rule.default_route == DefaultRoute::Direct),
             ));
-            vpn.buffer()
-                .set_text(&selected.map_or_else(String::new, |rule| rule.vpn.join("\n")));
-            bypass
-                .buffer()
-                .set_text(&selected.map_or_else(String::new, |rule| rule.bypass.join("\n")));
+            show_lines(&vpn, selected.map_or(&[], |rule| &rule.vpn));
+            show_lines(&bypass, selected.map_or(&[], |rule| &rule.bypass));
             if let Some(delete) = delete.upgrade() {
                 delete.set_sensitive(selected.is_some());
             }

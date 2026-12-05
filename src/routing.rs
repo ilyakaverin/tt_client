@@ -396,6 +396,164 @@ fn valid_destination(rule: &str) -> bool {
         })
 }
 
+// RFC 3492 punycode for internationalized domain labels, so users can type
+// `*.рф` instead of `*.xn--p1ai`. The core and the helper keep ASCII rules.
+const BASE: u32 = 36;
+const T_MIN: u32 = 1;
+const T_MAX: u32 = 26;
+
+fn adapt(mut delta: u32, points: u32, first: bool) -> u32 {
+    delta /= if first { 700 } else { 2 };
+    delta += delta / points;
+    let mut k = 0;
+    while delta > ((BASE - T_MIN) * T_MAX) / 2 {
+        delta /= BASE - T_MIN;
+        k += BASE;
+    }
+    k + (BASE - T_MIN + 1) * delta / (delta + 38)
+}
+
+fn threshold(k: u32, bias: u32) -> u32 {
+    k.saturating_sub(bias).clamp(T_MIN, T_MAX)
+}
+
+fn digit(value: u32) -> char {
+    char::from(if value < 26 {
+        b'a' + value as u8
+    } else {
+        b'0' + (value - 26) as u8
+    })
+}
+
+fn punycode_encode(label: &[char]) -> Option<String> {
+    let mut output: String = label.iter().filter(|c| c.is_ascii()).collect();
+    let basic = output.len() as u32;
+    let mut handled = basic;
+    if basic > 0 {
+        output.push('-');
+    }
+    let (mut n, mut delta, mut bias) = (128u32, 0u32, 72u32);
+    while (handled as usize) < label.len() {
+        let next = label.iter().map(|&c| c as u32).filter(|&c| c >= n).min()?;
+        delta = delta.checked_add((next - n).checked_mul(handled + 1)?)?;
+        n = next;
+        for &c in label {
+            let c = c as u32;
+            if c < n {
+                delta = delta.checked_add(1)?;
+            }
+            if c == n {
+                let mut q = delta;
+                let mut k = BASE;
+                loop {
+                    let t = threshold(k, bias);
+                    if q < t {
+                        break;
+                    }
+                    output.push(digit(t + (q - t) % (BASE - t)));
+                    q = (q - t) / (BASE - t);
+                    k += BASE;
+                }
+                output.push(digit(q));
+                bias = adapt(delta, handled + 1, handled == basic);
+                delta = 0;
+                handled += 1;
+            }
+        }
+        delta = delta.checked_add(1)?;
+        n = n.checked_add(1)?;
+    }
+    Some(output)
+}
+
+fn punycode_decode(input: &str) -> Option<String> {
+    let (basic, encoded) = input.rsplit_once('-').unwrap_or(("", input));
+    if !basic.is_ascii() {
+        return None;
+    }
+    let mut output: Vec<char> = basic.chars().collect();
+    let (mut n, mut i, mut bias) = (128u32, 0u32, 72u32);
+    let mut digits = encoded.bytes().peekable();
+    while digits.peek().is_some() {
+        let old = i;
+        let mut weight = 1u32;
+        let mut k = BASE;
+        loop {
+            let value = match digits.next()? {
+                byte @ b'a'..=b'z' => u32::from(byte - b'a'),
+                byte @ b'A'..=b'Z' => u32::from(byte - b'A'),
+                byte @ b'0'..=b'9' => u32::from(byte - b'0') + 26,
+                _ => return None,
+            };
+            i = i.checked_add(value.checked_mul(weight)?)?;
+            let t = threshold(k, bias);
+            if value < t {
+                break;
+            }
+            weight = weight.checked_mul(BASE - t)?;
+            k += BASE;
+        }
+        let length = output.len() as u32 + 1;
+        bias = adapt(i - old, length, old == 0);
+        n = n.checked_add(i / length)?;
+        i %= length;
+        if n < 128 {
+            return None;
+        }
+        output.insert(i as usize, char::from_u32(n)?);
+        i += 1;
+    }
+    Some(output.into_iter().collect())
+}
+
+/// Converts Unicode domain labels to ASCII (`*.рф` → `*.xn--p1ai`).
+/// ASCII input is returned unchanged; validation happens separately.
+pub fn destination_to_ascii(rule: &str) -> Option<String> {
+    if rule.is_ascii() {
+        return Some(rule.to_owned());
+    }
+    let normalized: String = rule
+        .chars()
+        .map(|c| match c {
+            '\u{3002}' | '\u{ff0e}' | '\u{ff61}' => '.',
+            c => c,
+        })
+        .collect();
+    let labels = normalized
+        .split('.')
+        .map(|label| {
+            if label.is_ascii() {
+                return Some(label.to_owned());
+            }
+            let lower: Vec<char> = label.to_lowercase().chars().collect();
+            if lower.iter().any(|c| c.is_whitespace() || c.is_control()) {
+                return None;
+            }
+            punycode_encode(&lower).map(|encoded| format!("xn--{encoded}"))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(labels.join("."))
+}
+
+/// Shows `xn--` labels as Unicode for editing; other text is unchanged.
+pub fn destination_for_display(rule: &str) -> String {
+    if !rule.contains("xn--") && !rule.contains("XN--") {
+        return rule.to_owned();
+    }
+    let labels: Option<Vec<String>> = rule
+        .split('.')
+        .map(|label| match label.get(..4) {
+            Some(prefix) if prefix.eq_ignore_ascii_case("xn--") => {
+                let decoded = punycode_decode(&label[4..])?;
+                // Display only labels that encode back to the stored form.
+                (destination_to_ascii(&decoded)?.eq_ignore_ascii_case(label)).then_some(decoded)
+            }
+            _ => Some(label.to_owned()),
+        })
+        .collect();
+    labels.map_or_else(|| rule.to_owned(), |labels| labels.join("."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,5 +678,31 @@ mod tests {
             Catalog::parse(&" ".repeat(MAX_DOCUMENT_BYTES + 1)),
             Err(Error::Limit)
         );
+    }
+
+    #[test]
+    fn converts_internationalized_domains_both_ways() {
+        for (unicode, ascii) in [
+            ("*.рф", "*.xn--p1ai"),
+            ("*.РФ", "*.xn--p1ai"),
+            ("пример.испытание", "xn--e1afmkfd.xn--80akhbyknj4f"),
+            ("bücher.example", "xn--bcher-kva.example"),
+            ("münchen.de", "xn--mnchen-3ya.de"),
+            ("сайт。рф", "xn--80aswg.xn--p1ai"),
+        ] {
+            let converted = destination_to_ascii(unicode).unwrap();
+            assert_eq!(converted, ascii, "{unicode}");
+            assert!(valid_destination(&converted), "{converted}");
+        }
+        assert_eq!(destination_for_display("*.xn--p1ai"), "*.рф");
+        assert_eq!(
+            destination_for_display("xn--bcher-kva.example"),
+            "bücher.example"
+        );
+        for unchanged in ["example.org", "192.0.2.0/24", "*:80", "xn--zz-$.example"] {
+            assert_eq!(destination_to_ascii(unchanged).unwrap(), unchanged);
+            assert_eq!(destination_for_display(unchanged), unchanged);
+        }
+        assert_eq!(destination_to_ascii("bad\u{7}рф"), None);
     }
 }

@@ -58,7 +58,11 @@ impl ListField {
 
     fn fill(&self, snapshot: &Table, key: &str) {
         if let Some(items) = snapshot.get(key).and_then(Value::as_array) {
-            let values: Vec<_> = items.iter().filter_map(Value::as_str).collect();
+            let values: Vec<_> = items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(trusttunnel_gui::routing::destination_for_display)
+                .collect();
             self.input.buffer().set_text(&values.join("\n"));
         }
     }
@@ -72,7 +76,10 @@ impl ListField {
         let values = text
             .split(|c: char| c == ',' || c.is_whitespace())
             .filter(|part| !part.is_empty())
-            .map(|part| Value::String(part.into()))
+            .map(|part| {
+                let ascii = trusttunnel_gui::routing::destination_to_ascii(part);
+                Value::String(ascii.unwrap_or_else(|| part.into()))
+            })
             .collect();
         patch.insert(key.into(), Value::Array(values));
     }
