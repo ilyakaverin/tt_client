@@ -3,12 +3,19 @@ name: Publish tt_client release
 on:
   push:
     tags: ['v0.2.16']
+    branches: [main]
+    paths: ['.github/workflows/publish-release.yml']
 
 permissions: {}
 
+env:
+  CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
+  GUI_RPM: trusttunnel-gui-0.2.16-1.fc44.x86_64.rpm
+  INSTALL_ZIP: tt_client-0.2.16-fedora44-x86_64.zip
+
 jobs:
   publish:
-    if: github.event.repository.private == false
+    if: github.ref_type == 'tag' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -19,9 +26,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
       CORE_SHA256: e7d1509f2685aedc6fb1a50f7eddffa476ee8ff16bc48cd3348bfa5299a11348
-      GUI_RPM: trusttunnel-gui-0.2.16-1.fc44.x86_64.rpm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +43,7 @@ jobs:
           cd release
           printf '%s  %s\n' "$CORE_SHA256" "$CORE_RPM" | sha256sum -c
           sha256sum "$GUI_RPM" "$CORE_RPM" > SHA256SUMS
+          python3 -m zipfile -c "$INSTALL_ZIP" "$GUI_RPM" "$CORE_RPM" SHA256SUMS
       - name: Sign release checksum provenance
         uses: actions/attest@v4
         with:
@@ -46,7 +52,38 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$GITHUB_REF_NAME" \
-            "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS \
+            "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS "release/$INSTALL_ZIP" \
             --verify-tag --draft --prerelease \
             --title "tt_client 0.2.16" --notes-file docs/release-0.2.16.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
+
+
+  bundle_published_release:
+    if: github.ref_type == 'branch' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: v0.2.16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gather the published RPMs and upload an installation ZIP
+        run: |
+          set -euo pipefail
+          assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+          if ! grep -Fxq "$INSTALL_ZIP" <<< "$assets"; then
+            gh release download "$RELEASE_TAG" --dir release \
+              --pattern "$GUI_RPM" --pattern "$CORE_RPM" --pattern SHA256SUMS
+            (
+              cd release
+              sha256sum --strict -c SHA256SUMS
+              python3 -m zipfile -c "$INSTALL_ZIP" "$GUI_RPM" "$CORE_RPM" SHA256SUMS
+            )
+            gh release upload "$RELEASE_TAG" "release/$INSTALL_ZIP"
+          fi
+          gh release edit "$RELEASE_TAG" --notes-file docs/release-0.2.16.md

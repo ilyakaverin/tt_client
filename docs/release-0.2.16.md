@@ -7,11 +7,12 @@ tracks the service lifecycle.
 
 ## Install
 
-Download both RPMs for a first installation. If core 1.3.0 is already
-installed, download and install only the GUI RPM.
+Extract the installation ZIP and run these commands in the extracted
+folder. If core 1.3.0 is already installed, you can update using only
+the separate GUI RPM.
 
 ```bash
-sudo dnf install ./trusttunnel-core-1.3.0-1.fc44.x86_64.rpm ./trusttunnel-gui-0.2.16-1.fc44.x86_64.rpm
+sudo dnf install ./*.rpm
 rpm -q trusttunnel-gui trusttunnel-core
 ```
 

@@ -5,18 +5,19 @@ VPN server on **Fedora 44 x86_64** with **GNOME on Wayland**. You can import
 a `tt://` link, switch between VPN profiles from the main window, and
 choose which traffic goes through the VPN.
 
-[Download tt_client 0.2.16](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.16)
+[Download tt_client 0.2.16 for Fedora (ZIP)](https://github.com/ilyakaverin/tt_client/releases/download/v0.2.16/tt_client-0.2.16-fedora44-x86_64.zip)
 
 ## Install
 
-Download both RPMs from the release page and run this command from the
-folder where you saved them. Installation requires administrator access.
+Extract the installation ZIP and run this command in the extracted
+folder. Installation requires administrator access.
 
 ```bash
-sudo dnf install ./trusttunnel-core-1.3.0-1.fc44.x86_64.rpm ./trusttunnel-gui-0.2.16-1.fc44.x86_64.rpm
+sudo dnf install ./*.rpm
 ```
 
-If core **1.3.0** is already installed, install only the GUI RPM.
+If core **1.3.0** is already installed, you can update using just the
+GUI RPM from the [release page](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.16).
 Open **tt_client** from the application menu.
 
 The GUI is licensed under [Apache-2.0](LICENSE).
