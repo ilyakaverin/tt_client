@@ -1,7 +1,7 @@
 # Experimental private-development binary RPM built from the tested CI executable.
 %global debug_package %{nil}
 Name:           trusttunnel-gui
-Version:        0.2.17
+Version:        0.2.18
 Release:        1%{?dist}
 Summary:        Native GTK4 desktop client for TrustTunnel
 License:        Apache-2.0 AND MIT AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception)

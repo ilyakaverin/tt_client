@@ -166,6 +166,14 @@ design, verification, an update policy and user consent.
 
 ## Deferred TODOs
 
+- [ ] Check wildcard rules such as `*.xn--p1ai` with
+  `exclusions_tcp_early_ack_enabled` disabled, the core 1.3.0 default.
+  The isolated fixture verified wildcard matching only with early ACK
+  enabled, and upstream says early ACK makes wildcard exclusions work
+  reliably. New profiles do not set it and rulesets do not change it.
+  If matching fails, warn in the ruleset editor or Edit when the active
+  list contains a wildcard.
+
 - [ ] Verify TrustTunnel and WireGuard coexistence when both advertise
   the same systemd-resolved catch-all domain (`~.`). Decide whether
   upstream can support an explicit DNS ownership policy. Cover

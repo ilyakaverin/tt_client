@@ -32,6 +32,18 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.18 (unreleased, source only) adds a power icon next to the
+  settings button while the service is running. It stops the service
+  even when the profile list is unavailable, for example while an
+  interrupted change waits for the service to stop. Routing rules accept
+  Unicode domains such as `*.рф` and store them as punycode
+  (`*.xn--p1ai`); stored punycode is shown as Unicode for editing. The
+  helper still accepts ASCII rules only. The packaged unit comment now
+  describes the installed unit, and the README explains download
+  verification and the 0700 configuration directories. Fedora 44
+  container checks: formatting, locked all-target check, strict Clippy
+  and tests passed. Fedora CI, RPM build and desktop checks of the new
+  button are pending.
 - GUI 0.2.17 simplifies the VPN profiles window. Connections are chosen
   in the main window; saved profiles use labeled pencil and trash
   icon buttons for management. Deletion retains its confirmation.

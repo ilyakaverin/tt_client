@@ -1,5 +1,5 @@
-# Proposed unit, not installed by the application or CI.
-# Validate upstream release, configuration, privileges and cleanup first.
+# Installed by the trusttunnel-gui RPM. Installation and updates never enable
+# or start it. A unit in /etc/systemd/system takes precedence over this file.
 [Unit]
 Description=TrustTunnel VPN client
 Wants=network-online.target
