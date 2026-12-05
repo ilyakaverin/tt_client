@@ -35,6 +35,9 @@ GUI-only update using the verified artifacts.
 - GUI 0.2.17 simplifies the VPN profiles window. Connections are chosen
   in the main window; saved profiles use labeled pencil and trash
   icon buttons for management. Deletion retains its confirmation.
+  Fedora checks, 50 tests, an isolated GTK check and the public package
+  checksum verification passed. The [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.17)
+  provides a single installation ZIP with separate GUI and core RPMs.
 - GUI 0.2.16 uses `packaging/desktop/pic.jpg` as the source for its
   installed PNG icon. The heart stays visible and pulses for the active
   unit. The internal unverified state still represents systemd lifecycle
