@@ -38,14 +38,23 @@ matching message; it never proves disconnection. No daemon, polling, or
 additional runtime dependency is introduced into the GUI. The script is
 development-only, not part of the RPM.
 
-Next: obtain real sanitized evidence on Fedora and compare connected,
-waiting/recovering and stopped states. Prefer an upstream structured state
-channel or an explicitly designed, route-aware on-demand probe with
-clearly scoped claims. A persistent Connected status requires handling
-loss/recovery, start/stop races and reopen without stale state. Keep the
-signed upstream binary unchanged; do not switch to a custom core or add
-a privileged bridge without a separate architecture decision. A network
-probe cannot establish that every route or DNS request is correctly tunneled.
+## Isolated Fedora evidence and integration requirements
+
+The Fedora namespace test with client v1.3.0 and endpoint v1.3.1 observed
+successful tunneled IPv4 and IPv6 traffic before stopping the test endpoint.
+After the stop, the client process stayed alive, tunneled requests failed,
+and the same invocation logged recovery attempts after its earlier
+success message. This establishes that process lifetime and past success
+are insufficient to maintain a Connected status.
+
+The latest published Linux CLI reviewed is v1.3.0. The proposed Linux D-Bus
+adapter was closed without merging in [upstream PR #94](https://github.com/TrustTunnel/TrustTunnelClient/pull/94).
+Revisit when a supported upstream release exposes both the current state
+on launch and state change events for the running instance. Verify loss,
+recovery, instance replacement while the GUI is open, and GUI reopen during
+each state. Clear previous readiness when the instance or state source
+disappears. A route-aware on-demand probe can diagnose a specific path but
+cannot establish that every route or DNS request is correctly tunneled.
 
 ## Pending desktop acceptance
 

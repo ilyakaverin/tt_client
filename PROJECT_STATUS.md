@@ -279,9 +279,11 @@ and rpm -q to diagnose without exposing config contents.
   Edit**. Named rulesets manage domain/IP exclusions and mode. Use Custom
   to manage those fields per connection. Geo-IP data and a Russia preset
   remain separate design work.
-- Live readiness remains unresolved: active systemd != connected VPN.
-  Historical journal evidence is explicitly not current readiness.
-  No raw log export, recurring external probe or privileged log reader.
+- The main screen reports `VPN service running` while the unit is active.
+  In the isolated Fedora endpoint failure test, the core process stayed
+  alive while tunneled IPv4 and IPv6 traffic stopped. Live `Connected`
+  is deferred until the official Linux core exposes current state and
+  state change events. See [ADR 0005](docs/adr/0005-tunnel-readiness.md).
 - No signed public package repository, final distribution licensing,
   multi-user delegation or automatic rollback yet.
 
