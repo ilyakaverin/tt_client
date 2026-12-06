@@ -59,7 +59,9 @@ GUI-only update using the verified artifacts.
   running. The installed local unit reports Type=exec and NotifyAccess=none.
   No current tunnel-ready signal is exposed by the reviewed CLI.
   Local formatting, locked check, strict Clippy, 51 tests, release build
-  and RPM validation passed.
+  and RPM validation passed. [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47633871127)
+  passed. The [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.19)
+  ZIP passed checksum verification.
 - GUI 0.2.18 adds a power icon next to the
   settings button while the service is running. It stops the service
   even when the profile list is unavailable, for example while an
