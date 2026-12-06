@@ -65,8 +65,8 @@ Communicate with the maintainer in Russian.
 - Small focused changes. Inspect callers, types, existing tests and
   upstream versioned sources; do not guess APIs or edit by unreliable
   text replacements. Avoid claiming completion from a commit alone.
-- Resolve and commit Cargo.lock (currently missing); use --locked once
-  it exists. Before committing code run cargo fmt, cargo fmt --check,
+- Keep Cargo.lock committed and use --locked. Before committing code
+  run cargo fmt, cargo fmt --check,
   cargo check --locked --all-targets, cargo clippy --locked --all-targets
   -- -D warnings, cargo test --locked. For a release also build release
   and validate RPM. Report any checks not run and why.

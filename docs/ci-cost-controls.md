@@ -31,6 +31,8 @@ release assets are separate from CI artifacts.
 The GUI build and public release workflow now use Node 24 versions
 of their GitHub actions. The core workflow still uses its existing
 versions and can be migrated with the next planned core build.
+Update action and dependency versions in focused reviewed changes.
+Keep the Cargo lockfile and the bundled license notices aligned.
 
 The GitHub repository settings and billing limits are not changed.
 Check actual runner time and cache size before further tuning.
