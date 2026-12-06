@@ -61,7 +61,9 @@ GUI-only update using the verified artifacts.
   Local formatting, locked check, strict Clippy, 51 tests, release build
   and RPM validation passed. [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/47633871127)
   passed. The [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.19)
-  ZIP passed checksum verification.
+  ZIP passed checksum verification. The maintainer reported no issues
+  in an informal desktop check; RPM queries confirmed GUI 0.2.19 and
+  core 1.3.0 installed. The detailed P2 scenarios remain open.
 - GUI 0.2.18 adds a power icon next to the
   settings button while the service is running. It stops the service
   even when the profile list is unavailable, for example while an
