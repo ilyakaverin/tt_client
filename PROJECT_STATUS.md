@@ -1,23 +1,43 @@
 # Project status — Codex handoff
 
-Snapshot: 2026-12-05. Repository ilyakaverin/tt_client, branch main.
+Snapshot: 2026-12-06. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## Resume P2
 
-Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order).
-The available desktop is the maintainer's local Fedora PC. It now runs
-GUI 0.2.14-1.fc44 and core 1.3.0-1.fc44 with SELinux Enforcing.
-The loaded unit remains active at
-`/etc/systemd/system/trusttunnel.service`. The maintainer confirmed the
-post-upgrade check for selected connection, routing assignment and
-reopening Add profile after closing it without saving. A clean RPM
-install passed in an isolated Fedora root. Continue with controls and
-authorization on a booted desktop using a
-disposable profile in an isolated environment or an agreed interruption
-window. The
-following read-only checks can refresh that baseline:
+Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order),
+step 3 (controls and authorization). The available desktop is the
+maintainer's local Fedora PC. A read-only check on 2026-12-06 found
+GUI 0.2.17-1.fc44 (not yet 0.2.18) and core 1.3.0-1.fc44, SELinux
+Enforcing, the user in wheel, and the loaded unit active and running
+at `/etc/systemd/system/trusttunnel.service`. Earlier, the maintainer
+confirmed the post-upgrade check for selected connection, routing
+assignment and reopening Add profile after closing it without saving.
+A clean RPM install passed in an isolated Fedora root. `gh` is not
+installed on this PC, so check Actions through the web UI or ask the
+maintainer before installing tools.
+
+Step 3 interrupts the live tunnel. It was proposed on 2026-12-06 but
+not started: wait for the maintainer to agree on an interruption window.
+The agreed sequence, run by the maintainer (sudo and GUI clicks):
+
+1. Install GUI 0.2.18 from the public ZIP with `dnf install`, without
+   reinstalling core, then confirm the selected VPN and ruleset survived.
+2. With a disposable profile containing synthetic data: start/stop,
+   the new power button, fast repeated clicks, close/reopen, a failing
+   start and retry, switching back to the working profile.
+3. Save/edit/select/delete and cancellation without password prompts;
+   refusal to edit or switch the selected profile while it runs.
+4. Add a `*.рф` rule and confirm it reopens as Unicode.
+5. Afterwards collect `sudo ausearch -m avc -ts recent` for review.
+   Test Polkit for a non-wheel subject only in a VM, not on the live PC.
+6. Agent-side read-only: sample idle CPU, RSS/PSS and threads of the
+   GUI with the service stopped (closes part of step 5).
+
+If no interruption window is available, the non-live alternative is
+the P3 CI review (action warnings, Cargo cache, artifact retention).
+The following read-only checks refresh the baseline:
 
 ```bash
 rpm -q trusttunnel-gui trusttunnel-core
