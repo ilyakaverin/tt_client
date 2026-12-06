@@ -20,9 +20,17 @@ or compiled privileged binaries are cached. On cache misses Cargo
 can download dependencies normally; this first optimized run warms
 the cache. Build products are deliberately excluded to limit storage,
 avoid cross-toolchain native build reuse and retain fresh compilation.
-The current repo has no committed Cargo.lock; CI still generates it
-when absent and archives it. This change does not make resolution
-reproducible; commit a reviewed lockfile separately.
+Cargo.lock is committed. Build, lint and test use `--locked`.
+
+The Fedora CI jobs for 0.2.16, 0.2.17 and 0.2.18 restored about 7 MB
+of Cargo downloads. Their log spans were 3m22s, 3m05s and 3m35s.
+There was no comparable cold run, so these runs cannot quantify the
+time saved. The 0.2.18 artifacts show a seven-day expiry, while public
+release assets are separate from CI artifacts.
+
+The GUI build and public release workflow now use Node 24 versions
+of their GitHub actions. The core workflow still uses its existing
+versions and can be migrated with the next planned core build.
 
 The GitHub repository settings and billing limits are not changed.
 Check actual runner time and cache size before further tuning.

@@ -57,7 +57,7 @@ jobs:
     steps:
       - name: Install Fedora build dependencies
         run: dnf -y install git gcc gtk4-devel pkgconf-pkg-config rust cargo rustfmt clippy tar gzip zstd findutils rpm-build desktop-file-utils systemd-rpm-macros shadow-utils util-linux
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Check formatting
@@ -65,7 +65,7 @@ jobs:
       # Cache only downloaded package data; do not archive target/, secrets,
       # credentials, build products, or the privileged executable.
       - name: Restore Cargo downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             /github/home/.cargo/registry/index
@@ -91,7 +91,7 @@ jobs:
           ls -lh target/release/trusttunnel-gui
           ldd target/release/trusttunnel-gui
           tar -czf trusttunnel-gui-fedora44-x86_64.tar.gz -C target/release trusttunnel-gui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: trusttunnel-gui-fedora44-x86_64
           path: |
@@ -123,7 +123,7 @@ jobs:
           rpm -qpR gui-rpm/*.rpm
           rpm -qp --scripts gui-rpm/*.rpm
           sha256sum gui-rpm/*.rpm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: experimental-gui-rpm-x86_64
           path: gui-rpm/*.rpm

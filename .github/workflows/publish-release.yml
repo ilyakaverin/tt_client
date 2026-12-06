@@ -26,7 +26,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CORE_SHA256: e7d1509f2685aedc6fb1a50f7eddffa476ee8ff16bc48cd3348bfa5299a11348
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
