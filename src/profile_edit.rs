@@ -210,6 +210,12 @@ pub fn open(
 ) {
     let content = form();
     let profile_name = field(&content, "Server name", false);
+    if id == "current" {
+        message(
+            &content,
+            "Disconnect the VPN before saving changes to the selected profile, including its name.",
+        );
+    }
     let addresses = field(&content, "Address", false);
     let hostname = field(&content, "Domain name from server certificate", false);
     let username = field(&content, "Username", false);

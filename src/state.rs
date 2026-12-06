@@ -61,9 +61,9 @@ impl ServiceState {
             Self::Missing => "Service not installed",
             Self::Unavailable => "Service state unavailable",
             Self::Inactive => "Disconnected",
-            Self::Starting => "Starting service…",
-            Self::RunningUnverified => "Service running",
-            Self::Stopping => "Stopping service…",
+            Self::Starting => "Connecting…",
+            Self::RunningUnverified => "VPN service running",
+            Self::Stopping => "Disconnecting…",
             Self::Failed => "Service failed",
             Self::Busy => "Service busy",
         }

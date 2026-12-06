@@ -50,6 +50,10 @@ impl ConnectionView {
         };
         self.status
             .set_label(pending.unwrap_or_else(|| service.label()));
+        self.status.set_tooltip_text(
+            (pending.is_none() && service == ServiceState::RunningUnverified)
+                .then_some("systemd reports that the VPN service is running."),
+        );
         if let Some(row) = self.status.parent() {
             row.set_css_classes(&["tt-status", tone]);
         }
@@ -140,9 +144,9 @@ impl ConnectionView {
         let current = item.id == "current";
         self.pending.set(Some(
             if current && self.service.get() == ServiceState::RunningUnverified {
-                "Stopping service…"
+                ServiceState::Stopping.label()
             } else if current {
-                "Starting service…"
+                ServiceState::Starting.label()
             } else {
                 "Switching VPN profile…"
             },
@@ -156,7 +160,7 @@ impl ConnectionView {
         if self.pending.get().is_some() || self.service.get() != ServiceState::RunningUnverified {
             return;
         }
-        self.pending.set(Some("Stopping service…"));
+        self.pending.set(Some(ServiceState::Stopping.label()));
         self.run(disconnect());
     }
 

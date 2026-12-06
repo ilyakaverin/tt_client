@@ -52,6 +52,14 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.19 rounds the white icon tile while preserving the original
+  heart. The selected profile editor explains the stopped-service
+  requirement for renaming. Main window states now say Connecting,
+  Disconnecting and Disconnected; an active unit says VPN service
+  running. The installed local unit reports Type=exec and NotifyAccess=none.
+  No current tunnel-ready signal is exposed by the reviewed CLI.
+  Local formatting, locked check, strict Clippy, 51 tests, release build
+  and RPM validation passed.
 - GUI 0.2.18 adds a power icon next to the
   settings button while the service is running. It stops the service
   even when the profile list is unavailable, for example while an

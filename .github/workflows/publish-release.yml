@@ -2,14 +2,14 @@ name: Publish tt_client release
 
 on:
   push:
-    tags: ['v0.2.18']
+    tags: ['v0.2.19']
 
 permissions: {}
 
 env:
   CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
-  GUI_RPM: trusttunnel-gui-0.2.18-1.fc44.x86_64.rpm
-  INSTALL_ZIP: tt_client-0.2.18-fedora44-x86_64.zip
+  GUI_RPM: trusttunnel-gui-0.2.19-1.fc44.x86_64.rpm
+  INSTALL_ZIP: tt_client-0.2.19-fedora44-x86_64.zip
 
 jobs:
   publish:
@@ -61,5 +61,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS "release/$INSTALL_ZIP" \
             --verify-tag --draft --prerelease \
-            --title "tt_client 0.2.18" --notes-file docs/release-0.2.18.md
+            --title "tt_client 0.2.19" --notes-file docs/release-0.2.19.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
