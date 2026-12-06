@@ -158,9 +158,10 @@ design, verification, an update policy and user consent.
   verified checksums. RPM signing and a DNF repository remain separate.
 - [ ] Validate graphical installation and independent core updates.
   Keep installation free of automatic VPN starts.
-- [ ] Review CI action version warnings, actual Cargo cache savings,
-  artifact retention and dependency update policy. No billing changes
-  without approval.
+- [x] Review GUI CI action versions, cache evidence and artifact
+  retention. The GUI workflow uses Node 24 actions. Documented the
+  seven-day retention and the limits of the cache timing evidence.
+  Migrate the core workflow with its next planned build.
 - [ ] Only then review visual polish, accessibility and usability
   with maintainer-approved design. No new GUI framework.
 

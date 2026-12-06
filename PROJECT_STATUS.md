@@ -442,6 +442,10 @@ do not trigger builds. Cargo download cache created in #50; actual
 future time savings not yet measured. Strict fmt, Clippy, tests and RPM
 checks remain. Cache only registry index/archive and git database;
 not target or credentials. Artifacts retained seven days.
-GitHub account billing was not modified or verified. Node 20 actions
-deprecation warning is nonfatal; review compatible action versions
-as a separate maintenance change. Use local checks first.
+The GUI CI workflow moved to Node 24 actions. The
+[Fedora verification run](https://github.com/ilyakaverin/tt_client/actions/runs/47631405462)
+passed, restored the download cache and published both build artifacts
+without the Node 20 warning. The release workflow checkout was also
+updated for the next tag. The core workflow was left for its next
+planned build. See [CI cost controls](docs/ci-cost-controls.md).
+GitHub account billing was not modified or verified.
