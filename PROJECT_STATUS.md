@@ -4,6 +4,15 @@ Snapshot: 2026-12-06. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
+## Profile management changes under verification
+
+Profile deletion now checks the selected UUID and routing revision. The
+storage limit counts actual profiles, and an over-limit inventory remains
+available for cleanup. Busy locks return immediately. Connection switches
+use targeted metadata checks before refreshing the full inventory.
+External configuration changes that bypass the profile lock can still
+race with GUI operations. Fedora tests and timing measurements are pending.
+
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order),

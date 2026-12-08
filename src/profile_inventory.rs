@@ -7,14 +7,16 @@ pub struct Item {
     pub id: String,
     pub name: String,
     pub selected_connection: Option<String>,
+    pub routing_revision: Option<i64>,
 }
 
-pub async fn list() -> Result<Vec<Item>, &'static str> {
-    let args = [
+async fn query(arguments: &[&str]) -> Result<String, &'static str> {
+    let mut args = vec![
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
         OsStr::new("/usr/libexec/trusttunnel-list-profiles"),
     ];
+    args.extend(arguments.iter().copied().map(OsStr::new));
     let process = gio::Subprocess::newv(
         &args,
         gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
@@ -28,18 +30,33 @@ pub async fn list() -> Result<Vec<Item>, &'static str> {
         if process.has_exited() && process.exit_status() == 9 {
             return Err("Open Routing profiles to recover an interrupted change.");
         }
+        if process.has_exited() && process.exit_status() == 10 {
+            return Err("Profile storage is busy. Try again.");
+        }
         return Err("Profile list unavailable.");
     }
-    let table = output
-        .as_deref()
-        .unwrap_or_default()
+    Ok(output.map(|value| value.to_string()).unwrap_or_default())
+}
+
+pub async fn check(operation: &str, id: &str) -> Result<(), &'static str> {
+    query(&[operation, id]).await.map(|_| ())
+}
+
+pub async fn list() -> Result<Vec<Item>, &'static str> {
+    list_with_status().await.map(|(items, _)| items)
+}
+
+pub async fn list_with_status() -> Result<(Vec<Item>, bool), &'static str> {
+    let table = query(&[])
+        .await?
         .parse::<toml::Table>()
         .map_err(|_| "Invalid profile list.")?;
     let rows = table
         .get("profiles")
         .and_then(toml::Value::as_array)
         .ok_or("Invalid profile list.")?;
-    rows.iter()
+    let items = rows
+        .iter()
         .map(|row| {
             let field = |name: &str| {
                 row.get(name)
@@ -51,7 +68,15 @@ pub async fn list() -> Result<Vec<Item>, &'static str> {
                 id: field("id")?,
                 name: field("name")?,
                 selected_connection: field("routing_selected").ok(),
+                routing_revision: row
+                    .get("routing_revision")
+                    .and_then(toml::Value::as_integer),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    let truncated = table
+        .get("truncated")
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
+    Ok((items, truncated))
 }

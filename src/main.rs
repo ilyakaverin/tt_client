@@ -30,6 +30,7 @@ struct ConnectionView {
     settings: Button,
     disconnect: Button,
     feedback: Label,
+    inventory_feedback: Label,
 }
 
 impl ConnectionView {
@@ -85,7 +86,7 @@ impl ConnectionView {
     async fn refresh(self: &Rc<Self>) {
         let revision = self.refresh_generation.get() + 1;
         self.refresh_generation.set(revision);
-        let result = profile_inventory::list().await;
+        let result = profile_inventory::list_with_status().await;
         if revision != self.refresh_generation.get() {
             return;
         }
@@ -93,7 +94,10 @@ impl ConnectionView {
             self.profiles.remove(&child);
         }
         match result {
-            Ok(mut items) => {
+            Ok((mut items, truncated)) => {
+                self.inventory_feedback
+                    .set_label("Only the first 128 profiles are shown.");
+                self.inventory_feedback.set_visible(truncated);
                 let name = items
                     .iter()
                     .find(|item| item.id == "current")
@@ -125,10 +129,8 @@ impl ConnectionView {
             }
             Err(error) => {
                 self.name.set_label("Profiles unavailable");
-                if !self.feedback.is_visible() {
-                    self.feedback.set_label(error);
-                    self.feedback.set_visible(true);
-                }
+                self.inventory_feedback.set_label(error);
+                self.inventory_feedback.set_visible(true);
             }
         }
         self.render();
@@ -223,13 +225,7 @@ async fn change_connection(
             .await
             .map_err(|error| format!("VPN request failed: {error}"));
     }
-    if !profile_inventory::list()
-        .await?
-        .iter()
-        .any(|item| item.id == id)
-    {
-        return Err("The VPN profile is no longer available.".into());
-    }
+    profile_inventory::check("exists", id).await?;
     if operation == Operation::Stop {
         systemd::request(Operation::Stop)
             .await
@@ -245,15 +241,7 @@ async fn change_connection(
 }
 
 async fn verify_selected(expected: &str) -> Result<(), &'static str> {
-    let profiles = profile_inventory::list().await?;
-    if profiles
-        .iter()
-        .any(|item| item.id == "current" && item.selected_connection.as_deref() == Some(expected))
-    {
-        Ok(())
-    } else {
-        Err("The selected VPN profile changed. Choose a profile again.")
-    }
+    profile_inventory::check("selected", expected).await
 }
 
 fn main() -> gtk::glib::ExitCode {
@@ -335,6 +323,11 @@ fn build_ui(app: &Application) {
         .build();
     center.append(&scroll);
     center.append(&feedback);
+    let inventory_feedback = Label::new(None);
+    inventory_feedback.set_wrap(true);
+    inventory_feedback.set_visible(false);
+    inventory_feedback.add_css_class("tt-feedback");
+    center.append(&inventory_feedback);
 
     let settings = Button::from_icon_name("emblem-system-symbolic");
     settings.add_css_class("tt-settings");
@@ -387,6 +380,7 @@ fn build_ui(app: &Application) {
         settings: settings.clone(),
         disconnect: disconnect.clone(),
         feedback,
+        inventory_feedback,
     });
     view.render();
     let weak_view = Rc::downgrade(&view);

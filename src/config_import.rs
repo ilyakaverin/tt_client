@@ -39,9 +39,11 @@ pub async fn install(
     }
     if process.has_exited() {
         match process.exit_status() {
+            11 => return Err("The 128-profile limit has been reached. Delete a profile first."),
             3 => return Ok("Profile saved. Your existing connection is unchanged."),
             4 => return Err("The installer rejected the profile."),
             6 => return Err("Disconnect the VPN before saving the selected profile."),
+            10 => return Err("Profile storage is busy. Try again."),
             8 => return Err("Routing profiles changed. Reopen this form and try again."),
             _ => {}
         }
@@ -49,7 +51,16 @@ pub async fn install(
     Err("Import cancelled or failed. No existing configuration was replaced.")
 }
 
-pub async fn delete(id: &str) -> Result<(), &'static str> {
+pub async fn delete(
+    id: &str,
+    revision: Option<i64>,
+    selected: Option<&str>,
+) -> Result<(), &'static str> {
+    if id == "current" {
+        let revision = revision.ok_or("Refresh the profile list before deleting.")?;
+        let request = format!("current\n{revision}\n{}", selected.unwrap_or(""));
+        return change("delete", &request).await;
+    }
     change("delete", id).await
 }
 
@@ -106,6 +117,9 @@ async fn read_text(command: &str, id: &str) -> Result<String, &'static str> {
         if process.has_exited() && process.exit_status() == 9 {
             return Err(PENDING_ROUTING);
         }
+        if process.has_exited() && process.exit_status() == 10 {
+            return Err("Profile storage is busy. Try again.");
+        }
         return Err("Profile read cancelled or failed.");
     }
     let output = output.ok_or("Empty profile response.")?;
@@ -158,6 +172,7 @@ async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
             6 => return Err("Disconnect the VPN before changing the selected profile."),
             4 => return Err("The helper rejected the profile data."),
             7 => return Err("Reassign the VPN profiles using this ruleset before deleting it."),
+            10 => return Err("Profile storage is busy. Try again."),
             8 => return Err("Routing profiles changed. Reopen this form and try again."),
             _ => {}
         }

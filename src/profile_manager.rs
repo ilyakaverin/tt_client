@@ -22,16 +22,19 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
     let weak_window = window.downgrade();
     let feedback = feedback.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
-        let result = crate::profile_inventory::list().await;
+        let result = crate::profile_inventory::list_with_status().await;
         let Some(window) = weak_window.upgrade() else {
             return;
         };
         list.set_sensitive(true);
         match result {
-            Ok(items) if items.is_empty() => {
+            Ok((items, _)) if items.is_empty() => {
                 list.append(&Label::new(Some("No VPN profiles. Add one to get started.")));
             }
-            Ok(items) => {
+            Ok((items, truncated)) => {
+                if truncated {
+                    list.append(&Label::new(Some("Only the first 128 profiles are shown. Delete profiles to see the rest.")));
+                }
                 for item in items {
                     let current = item.id == "current";
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -127,6 +130,8 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                             return;
                         };
                         let id = item.id.clone();
+                        let selected = item.selected_connection.clone();
+                        let revision = item.routing_revision;
                         let changed = changed.clone();
                         list.set_sensitive(false);
                         gtk::glib::MainContext::default().spawn_local(async move {
@@ -144,7 +149,7 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                                 .modal(true)
                                 .build();
                             if matches!(dialog.choose_future(Some(&window)).await, Ok(1)) {
-                                let result = crate::config_import::delete(&id).await;
+                                let result = crate::config_import::delete(&id, revision, selected.as_deref()).await;
                                 feedback.set_label(match result {
                                     Ok(()) => "Profile deleted.",
                                     Err(message) => message,

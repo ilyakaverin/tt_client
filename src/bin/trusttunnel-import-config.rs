@@ -201,18 +201,39 @@ fn run() -> io::Result<u8> {
     let profiles = directory.join("profiles");
     profile_store::verify_directory(&profiles, true)?;
 
+    let [operation] = args.as_slice() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let operation = operation.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    let limit = match operation {
+        "routing-read" => 0,
+        "read" | "select" | "delete" => 65,
+        "rename" => 1025,
+        "edit" => profile_patch::MAX_PATCH_BYTES + 65,
+        "routing-edit" => profile_patch::MAX_PATCH_BYTES + 1,
+        "save" => config_bytes::MAX_BYTES + 128,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let mut request = Vec::new();
+    if limit > 0 {
+        io::stdin()
+            .lock()
+            .take(limit as u64)
+            .read_to_end(&mut request)?;
+        if request.len() >= limit {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+    }
+    let mut request = io::Cursor::new(request);
+
     // Serialize profile mutations; this does not lock external systemd callers.
     let lock = profile_store::open_profile_lock(directory)?;
-    lock.lock()?;
+    profile_store::lock_profile(&lock, false)?;
     let store = routing::Store {
         directory,
         profiles: &profiles,
         owner: 0,
     };
-    let [operation] = args.as_slice() else {
-        return Err(io::ErrorKind::InvalidInput.into());
-    };
-    let operation = operation.to_str().ok_or(io::ErrorKind::InvalidInput)?;
     match operation {
         "read" | "routing-read" if store.has_pending()? => return Ok(9),
         "read" | "routing-read" => {}
@@ -231,13 +252,7 @@ fn run() -> io::Result<u8> {
     }
     if operation == "routing-edit" {
         let mut input = String::new();
-        io::stdin()
-            .lock()
-            .take((profile_patch::MAX_PATCH_BYTES + 1) as u64)
-            .read_to_string(&mut input)?;
-        if input.len() > profile_patch::MAX_PATCH_BYTES {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
+        request.read_to_string(&mut input)?;
         let request = input
             .parse::<toml::Table>()
             .map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -250,7 +265,7 @@ fn run() -> io::Result<u8> {
     }
     if operation == "read" {
         let mut id = String::new();
-        io::stdin().lock().take(65).read_to_string(&mut id)?;
+        request.read_to_string(&mut id)?;
         let path = if id == "current" {
             directory.join("client.toml")
         } else if profile_store::valid_id(&id) {
@@ -278,14 +293,8 @@ fn run() -> io::Result<u8> {
     }
     if operation == "edit" {
         let mut input = String::new();
-        io::stdin()
-            .lock()
-            .take((profile_patch::MAX_PATCH_BYTES + 65) as u64)
-            .read_to_string(&mut input)?;
+        request.read_to_string(&mut input)?;
         let (id, patch) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
-        if input.len() >= profile_patch::MAX_PATCH_BYTES + 65 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         let mut fields = patch
             .parse::<toml::Table>()
             .map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -325,10 +334,7 @@ fn run() -> io::Result<u8> {
     }
     if operation == "rename" {
         let mut input = String::new();
-        io::stdin().lock().take(1025).read_to_string(&mut input)?;
-        if input.len() > 1024 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
+        request.read_to_string(&mut input)?;
         let (id, name) = input.split_once('\n').ok_or(io::ErrorKind::InvalidInput)?;
         update_profile(directory, &profiles, id, 0, service_stopped, |bytes| {
             renamed_config(bytes, name)
@@ -337,25 +343,33 @@ fn run() -> io::Result<u8> {
     }
     if matches!(operation, "delete" | "select") {
         let mut id = String::new();
-        io::stdin().lock().take(64).read_to_string(&mut id)?;
+        request.read_to_string(&mut id)?;
         let (catalog, before_catalog) = store.catalog()?;
         return if operation == "select" {
             routing::select(&store, id.trim(), catalog, before_catalog, service_stopped)
         } else {
-            routing::delete(&store, id.trim(), catalog, before_catalog, service_stopped)
+            let target = if let Some(expected) = id.strip_prefix("current\n") {
+                let (revision, selected) = expected
+                    .split_once('\n')
+                    .ok_or(io::ErrorKind::InvalidInput)?;
+                if revision.parse::<i64>().ok() != Some(catalog.revision())
+                    || selected != catalog.selected().unwrap_or("")
+                {
+                    return Ok(8);
+                }
+                "current"
+            } else if profile_store::valid_id(id.trim()) {
+                id.trim()
+            } else {
+                return Err(io::ErrorKind::InvalidInput.into());
+            };
+            routing::delete(&store, target, catalog, before_catalog, service_stopped)
         };
     }
     if operation != "save" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let mut bytes = Vec::new();
-    io::stdin()
-        .lock()
-        .take((config_bytes::MAX_BYTES + 128) as u64)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() >= config_bytes::MAX_BYTES + 128 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let bytes = request.into_inner();
     let mut input = bytes.as_slice();
     let selection = if let Some(frame) = bytes.strip_prefix(b"routing ") {
         let newline = frame
@@ -394,6 +408,7 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => ExitCode::from(4),
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => ExitCode::from(6),
+        Err(error) if error.kind() == io::ErrorKind::ResourceBusy => ExitCode::from(10),
         Err(_) => ExitCode::FAILURE,
     }
 }
