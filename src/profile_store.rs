@@ -18,8 +18,11 @@ pub fn saved_profiles(
             Err(error) => return Some(Err(error)),
         };
         let id = path.file_stem()?.to_str()?;
-        (path.extension().and_then(|ext| ext.to_str()) == Some("toml") && valid_id(id))
-            .then(|| Ok((id.to_owned(), path)))
+        if path.extension().and_then(|ext| ext.to_str()) != Some("toml") || !valid_id(id) {
+            return None;
+        }
+        let id = id.to_owned();
+        Some(Ok((id, path)))
     }))
 }
 
