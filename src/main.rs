@@ -95,7 +95,8 @@ impl ConnectionView {
         }
         match result {
             Ok((mut items, truncated)) => {
-                self.inventory_feedback.set_label("Only the first 128 profiles are shown.");
+                self.inventory_feedback
+                    .set_label("Only the first 128 profiles are shown.");
                 self.inventory_feedback.set_visible(truncated);
                 let name = items
                     .iter()

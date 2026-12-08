@@ -9,7 +9,9 @@ pub const ROUTING_CATALOG: &str = ".routing.toml";
 pub const ROUTING_PENDING: &str = ".routing-pending";
 pub const MAX_PROFILES: usize = 128;
 
-pub fn saved_profiles(directory: &Path) -> io::Result<impl Iterator<Item = io::Result<(String, std::path::PathBuf)>>> {
+pub fn saved_profiles(
+    directory: &Path,
+) -> io::Result<impl Iterator<Item = io::Result<(String, std::path::PathBuf)>>> {
     Ok(fs::read_dir(directory)?.filter_map(|entry| {
         let path = match entry {
             Ok(entry) => entry.path(),
@@ -22,7 +24,11 @@ pub fn saved_profiles(directory: &Path) -> io::Result<impl Iterator<Item = io::R
 }
 
 pub fn lock_profile(file: &File, shared: bool) -> io::Result<()> {
-    match if shared { file.try_lock_shared() } else { file.try_lock() } {
+    match if shared {
+        file.try_lock_shared()
+    } else {
+        file.try_lock()
+    } {
         Ok(()) => Ok(()),
         Err(std::fs::TryLockError::WouldBlock) => Err(io::ErrorKind::ResourceBusy.into()),
         Err(std::fs::TryLockError::Error(error)) => Err(error),

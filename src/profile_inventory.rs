@@ -68,7 +68,9 @@ pub async fn list_with_status() -> Result<(Vec<Item>, bool), &'static str> {
                 id: field("id")?,
                 name: field("name")?,
                 selected_connection: field("routing_selected").ok(),
-                routing_revision: row.get("routing_revision").and_then(toml::Value::as_integer),
+                routing_revision: row
+                    .get("routing_revision")
+                    .and_then(toml::Value::as_integer),
             })
         })
         .collect::<Result<Vec<_>, &'static str>>()?;

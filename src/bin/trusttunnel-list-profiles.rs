@@ -50,8 +50,9 @@ fn run() -> io::Result<()> {
         [operation, id] if profile_store::valid_id(id) => {
             return match operation.as_str() {
                 "exists" => profile_store::verify_file(&profiles.join(format!("{id}.toml"))),
-                "selected" if routing_catalog(directory)?.selected() == Some(id.as_str()) =>
-                    profile_store::verify_file(&directory.join("client.toml")),
+                "selected" if routing_catalog(directory)?.selected() == Some(id.as_str()) => {
+                    profile_store::verify_file(&directory.join("client.toml"))
+                }
                 _ => Err(io::ErrorKind::InvalidInput.into()),
             };
         }
@@ -62,10 +63,7 @@ fn run() -> io::Result<()> {
         Ok(name) => {
             let mut current = row("current", name);
             let catalog = routing_catalog(directory)?;
-            current.insert(
-                "routing_revision".into(),
-                catalog.revision().into(),
-            );
+            current.insert("routing_revision".into(), catalog.revision().into());
             if let Some(selected) = catalog.selected() {
                 current.insert("routing_selected".into(), selected.into());
             }
