@@ -32,55 +32,66 @@ fn routing_catalog(directory: &Path) -> io::Result<Catalog> {
 }
 
 fn run() -> io::Result<()> {
-    if std::env::args_os().len() != 1 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let args: Vec<_> = std::env::args().skip(1).collect();
     let directory = Path::new(profile_store::DIRECTORY);
     profile_store::verify_directory(Path::new("/etc"), false)?;
     profile_store::verify_directory(directory, true)?;
     let profiles = directory.join("profiles");
     profile_store::verify_directory(&profiles, true)?;
     let lock = profile_store::open_profile_lock(directory)?;
-    lock.lock_shared()?;
+    profile_store::lock_profile(&lock, true)?;
     match fs::symlink_metadata(directory.join(profile_store::ROUTING_PENDING)) {
         Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+    match args.as_slice() {
+        [] => {}
+        [operation, id] if profile_store::valid_id(id) => {
+            return match operation.as_str() {
+                "exists" => profile_store::verify_file(&profiles.join(format!("{id}.toml"))),
+                "selected" if routing_catalog(directory)?.selected() == Some(id.as_str()) =>
+                    profile_store::verify_file(&directory.join("client.toml")),
+                _ => Err(io::ErrorKind::InvalidInput.into()),
+            };
+        }
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    }
     let mut rows = Vec::new();
     match profile_store::profile_name(&directory.join("client.toml")) {
         Ok(name) => {
             let mut current = row("current", name);
-            if let Ok(catalog) = routing_catalog(directory) {
-                current.insert(
-                    "routing_selected".into(),
-                    catalog.selected().unwrap_or("").into(),
-                );
+            let catalog = routing_catalog(directory)?;
+            current.insert(
+                "routing_revision".into(),
+                catalog.revision().into(),
+            );
+            if let Some(selected) = catalog.selected() {
+                current.insert("routing_selected".into(), selected.into());
             }
             rows.push(Value::Table(current));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    for entry in fs::read_dir(profiles)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.extension().and_then(|value| value.to_str()) != Some("toml") {
-            continue;
+    let available = profile_store::MAX_PROFILES - rows.len();
+    let mut saved = std::collections::BTreeMap::new();
+    let mut truncated = false;
+    for entry in profile_store::saved_profiles(&profiles)? {
+        let (id, path) = entry?;
+        saved.insert(id, path);
+        if saved.len() > available {
+            saved.pop_last();
+            truncated = true;
         }
-        let Some(id) = path.file_stem().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if !profile_store::valid_id(id) {
-            continue;
-        }
-        if rows.len() >= 128 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        rows.push(Value::Table(row(id, profile_store::profile_name(&path)?)));
+    }
+    for (id, path) in saved {
+        rows.push(Value::Table(row(&id, profile_store::profile_name(&path)?)));
     }
     let mut output = Table::new();
     output.insert("profiles".into(), Value::Array(rows));
+    output.insert("truncated".into(), truncated.into());
+    drop(lock);
     let text = toml::to_string(&output).map_err(|_| io::ErrorKind::InvalidData)?;
     print!("{text}");
     Ok(())
@@ -90,6 +101,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => ExitCode::from(9),
+        Err(error) if error.kind() == io::ErrorKind::ResourceBusy => ExitCode::from(10),
         Err(_) => ExitCode::FAILURE,
     }
 }

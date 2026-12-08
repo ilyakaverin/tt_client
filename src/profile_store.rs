@@ -7,6 +7,28 @@ use std::path::Path;
 pub const DIRECTORY: &str = "/etc/trusttunnel";
 pub const ROUTING_CATALOG: &str = ".routing.toml";
 pub const ROUTING_PENDING: &str = ".routing-pending";
+pub const MAX_PROFILES: usize = 128;
+
+pub fn saved_profiles(directory: &Path) -> io::Result<impl Iterator<Item = io::Result<(String, std::path::PathBuf)>>> {
+    Ok(fs::read_dir(directory)?.filter_map(|entry| {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => return Some(Err(error)),
+        };
+        let id = path.file_stem()?.to_str()?;
+        (path.extension().and_then(|ext| ext.to_str()) == Some("toml") && valid_id(id))
+            .then(|| Ok((id.to_owned(), path)))
+    }))
+}
+
+pub fn lock_profile(file: &File, shared: bool) -> io::Result<()> {
+    match if shared { file.try_lock_shared() } else { file.try_lock() } {
+        Ok(()) => Ok(()),
+        Err(std::fs::TryLockError::WouldBlock) => Err(io::ErrorKind::ResourceBusy.into()),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 pub fn verify_directory(path: &Path, private: bool) -> io::Result<()> {

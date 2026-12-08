@@ -613,6 +613,13 @@ pub fn save(
     }
     let id = new_id()?;
     let first = store.read(&Target::Current)?.is_none();
+    let saved_limit = super::profile_store::MAX_PROFILES - 1 - usize::from(!first);
+    for (index, entry) in super::profile_store::saved_profiles(store.profiles)?.enumerate() {
+        entry?;
+        if index >= saved_limit {
+            return Ok(11);
+        }
+    }
     let target = if first {
         if catalog.selected().is_some() {
             return Err(io::ErrorKind::InvalidData.into());
@@ -686,6 +693,30 @@ mod tests {
         request.insert("id".into(), RULESET.into());
         request.insert("revision".into(), catalog.revision().into());
         request
+    }
+
+    #[test]
+    fn save_rejects_an_extra_profile_even_without_routing_assignments() {
+        let fixture = TestDirectory::new();
+        let store = seed(&fixture.0, fixture.owner());
+        let bytes = config_bytes::EXAMPLE.as_bytes();
+        write_new(&store.path(&Target::Current), bytes).unwrap();
+        for index in 0..127 {
+            let id = format!("12345678-1234-4234-8234-{index:012x}");
+            write_new(&store.path(&Target::Saved(id)), bytes).unwrap();
+        }
+
+        let result = save(
+            &store,
+            bytes.to_vec(),
+            Catalog::default(),
+            None,
+            None,
+            available,
+        );
+        assert_eq!(result.unwrap(), 11);
+        assert!(store.read(&Target::Catalog).unwrap().is_none());
+        assert!(!store.has_pending().unwrap());
     }
 
     #[test]
