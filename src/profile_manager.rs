@@ -1,10 +1,16 @@
 //! Profile manager, including the pre-existing selected configuration.
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{ApplicationWindow, Button, Label, Window};
 
 type Changed = Rc<dyn Fn()>;
+
+thread_local! {
+    // Only the latest refresh may fill the list; overlapping ones would duplicate rows.
+    static REFRESH_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
 
 fn profile_action(icon: &str, description: &str) -> Button {
     let button = Button::from_icon_name(icon);
@@ -18,11 +24,19 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
         list.remove(&child);
     }
     list.set_sensitive(false);
+    let generation = REFRESH_GENERATION.with(|current| {
+        let next = current.get().wrapping_add(1);
+        current.set(next);
+        next
+    });
     let list = list.clone();
     let weak_window = window.downgrade();
     let feedback = feedback.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result = crate::profile_inventory::list_with_status().await;
+        if REFRESH_GENERATION.with(Cell::get) != generation {
+            return;
+        }
         let Some(window) = weak_window.upgrade() else {
             return;
         };
