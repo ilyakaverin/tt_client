@@ -7,6 +7,7 @@ mod profile_edit;
 mod profile_inventory;
 mod profile_manager;
 mod routing_dialog;
+mod secret;
 mod state;
 mod systemd;
 

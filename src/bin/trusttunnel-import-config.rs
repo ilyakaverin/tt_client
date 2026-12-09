@@ -141,6 +141,38 @@ fn renamed_config(bytes: &[u8], name: &str) -> io::Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
+const UPDATE_PREFIX: &str = ".update-";
+
+// Call only under the exclusive profile lock: no update is staged then, so any
+// `.update-<pid>` entry was left by an interrupted helper. It can hold a full
+// copy of credentials, including those of a profile deleted since.
+fn remove_stale_updates(directory: &Path) -> io::Result<()> {
+    let mut removed = false;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(UPDATE_PREFIX))
+        else {
+            continue;
+        };
+        if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        // file_type does not follow symlinks; removing a link never touches its target.
+        let kind = entry.file_type()?;
+        if kind.is_file() || kind.is_symlink() {
+            fs::remove_file(entry.path())?;
+            removed = true;
+        }
+    }
+    if removed {
+        File::open(directory)?.sync_all()?;
+    }
+    Ok(())
+}
+
 fn update_profile(
     directory: &Path,
     profiles: &Path,
@@ -167,7 +199,7 @@ fn update_profile(
         .read_to_end(&mut bytes)?;
     let updated = transform(&bytes)?;
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let staged = parent.join(format!(".update-{}", std::process::id()));
+    let staged = parent.join(format!("{UPDATE_PREFIX}{}", std::process::id()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -239,6 +271,8 @@ fn run() -> io::Result<u8> {
         "read" | "routing-read" => {}
         "routing-edit" | "edit" | "rename" | "select" | "delete" | "save" => {
             store.recover(service_stopped)?;
+            remove_stale_updates(directory)?;
+            remove_stale_updates(&profiles)?;
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     }
@@ -556,6 +590,25 @@ mod tests {
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
         assert_eq!(fs::read(dir.0.join("client.toml")).unwrap(), original);
         assert!(!staged.exists());
+    }
+
+    #[test]
+    fn removes_only_stale_update_files() {
+        let dir = TestDirectory::new();
+        let target = dir.0.join("target");
+        fs::write(&target, b"keep").unwrap();
+        fs::write(dir.0.join(".update-123"), b"password = 'stale'").unwrap();
+        symlink(&target, dir.0.join(".update-456")).unwrap();
+        fs::write(dir.0.join(".update-abc"), b"unrelated").unwrap();
+        fs::create_dir(dir.0.join(".update-789")).unwrap();
+        fs::write(dir.0.join("client.toml"), b"keep").unwrap();
+        remove_stale_updates(&dir.0).unwrap();
+        assert!(!dir.0.join(".update-123").exists());
+        assert!(fs::symlink_metadata(dir.0.join(".update-456")).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+        assert!(dir.0.join(".update-abc").exists());
+        assert!(dir.0.join(".update-789").is_dir());
+        assert!(dir.0.join("client.toml").exists());
     }
 
     #[test]

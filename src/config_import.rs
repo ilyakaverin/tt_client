@@ -14,6 +14,8 @@ pub async fn install(
     assignment: &str,
     revision: i64,
 ) -> Result<&'static str, &'static str> {
+    // Wiped on every return path, including a failed launch.
+    let bytes = crate::secret::SecretBytes(bytes);
     let args = [
         OsStr::new("/usr/bin/pkexec"),
         OsStr::new("--disable-internal-agent"),
@@ -27,9 +29,13 @@ pub async fn install(
             | gio::SubprocessFlags::STDERR_SILENCE,
     )
     .map_err(|_| "Cannot launch the profile installer.")?;
-    let mut request = format!("routing {assignment} {revision}\n").into_bytes();
-    request.extend(bytes);
-    let input = glib::Bytes::from_owned(request);
+    let header = format!("routing {assignment} {revision}\n");
+    // Allocate once so no unwiped intermediate buffer holds credentials.
+    let mut request = Vec::with_capacity(header.len() + bytes.0.len());
+    request.extend_from_slice(header.as_bytes());
+    request.extend_from_slice(bytes.as_ref());
+    drop(bytes);
+    let input = glib::Bytes::from_owned(crate::secret::SecretBytes(request));
     process
         .communicate_future(Some(&input))
         .await
@@ -127,8 +133,14 @@ async fn read_text(command: &str, id: &str) -> Result<String, &'static str> {
 }
 
 pub async fn edit(id: &str, patch: &str) -> Result<(), &'static str> {
-    let input = format!("{id}\n{patch}");
-    change("edit", &input).await
+    // The patch can carry a new password; build it without reallocation.
+    let mut input = String::with_capacity(id.len() + 1 + patch.len());
+    input.push_str(id);
+    input.push('\n');
+    input.push_str(patch);
+    let result = change("edit", &input).await;
+    crate::secret::wipe_string(&mut input);
+    result
 }
 
 pub async fn assign_current_routing(
@@ -159,7 +171,7 @@ async fn change(operation: &str, id: &str) -> Result<(), &'static str> {
             | gio::SubprocessFlags::STDERR_SILENCE,
     )
     .map_err(|_| "Cannot launch the profile helper.")?;
-    let input = glib::Bytes::from_owned(id.as_bytes().to_vec());
+    let input = glib::Bytes::from_owned(crate::secret::SecretBytes(id.as_bytes().to_vec()));
     process
         .communicate_future(Some(&input))
         .await

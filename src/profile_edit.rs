@@ -4,18 +4,26 @@ use std::io::Read;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{Button, Entry, Label, Window};
+use gtk::{Button, Entry, Label, PasswordEntry, Window};
 use toml::{Table, Value};
 
-fn field(content: &gtk::Box, title: &str, secret: bool) -> Entry {
+fn field(content: &gtk::Box, title: &str) -> Entry {
     let label = Label::new(Some(title));
     label.set_xalign(0.0);
     content.append(&label);
     let entry = Entry::new();
-    entry.set_visibility(!secret);
-    if secret {
-        entry.set_input_purpose(gtk::InputPurpose::Password);
-    }
+    content.append(&entry);
+    entry
+}
+
+// GtkPasswordEntry keeps its text in locked secure memory, unlike Entry.
+fn secret_field(content: &gtk::Box, title: &str, placeholder: &str) -> PasswordEntry {
+    let label = Label::new(Some(title));
+    label.set_xalign(0.0);
+    content.append(&label);
+    let entry = PasswordEntry::new();
+    entry.set_show_peek_icon(true);
+    entry.set_property("placeholder-text", placeholder);
     content.append(&entry);
     entry
 }
@@ -209,26 +217,21 @@ pub fn open(
     on_changed: Rc<dyn Fn()>,
 ) {
     let content = form();
-    let profile_name = field(&content, "Server name", false);
+    let profile_name = field(&content, "Server name");
     if id == "current" {
         message(
             &content,
             "Disconnect the VPN before saving changes to the selected profile, including its name.",
         );
     }
-    let addresses = field(&content, "Address", false);
-    let hostname = field(&content, "Domain name from server certificate", false);
-    let username = field(&content, "Username", false);
-    let password = field(&content, "Password", true);
-    password.set_placeholder_text(Some("Stored password — leave blank to keep"));
-    let reveal = gtk::CheckButton::with_label("Show new password");
-    content.append(&reveal);
-    let weak_password = password.downgrade();
-    reveal.connect_toggled(move |button| {
-        if let Some(password) = weak_password.upgrade() {
-            password.set_visibility(button.is_active());
-        }
-    });
+    let addresses = field(&content, "Address");
+    let hostname = field(&content, "Domain name from server certificate");
+    let username = field(&content, "Username");
+    let password = secret_field(
+        &content,
+        "Password",
+        "Stored password — leave blank to keep",
+    );
     let connection = if id == "current" {
         catalog.selected()
     } else {
@@ -282,20 +285,26 @@ pub fn open(
             "BoringSSL",
         ],
     );
-    let sni = field(&extra, "Custom SNI", false);
+    let sni = field(&extra, "Custom SNI");
     let auth = choice(
         &extra,
         "TLS authentication type",
         &["Client Random", "Client Random auth key"],
     );
-    let random = field(&extra, "Client Random, hex sequence", true);
-    let auth_key = field(&extra, "Client Random auth key, hex sequence", true);
+    let random = secret_field(
+        &extra,
+        "Client Random, hex sequence",
+        "Leave blank to keep stored value",
+    );
+    let auth_key = secret_field(
+        &extra,
+        "Client Random auth key, hex sequence",
+        "Leave blank to keep stored value",
+    );
     let random_label = random.prev_sibling();
     let key_label = auth_key.prev_sibling();
     let stored_auth = u32::from(flag(&snapshot, "has_client_random_auth_key"));
     auth.set_selected(stored_auth);
-    random.set_placeholder_text(Some("Leave blank to keep stored value"));
-    auth_key.set_placeholder_text(Some("Leave blank to keep stored value"));
     let clear_auth = gtk::CheckButton::with_label("Clear stored TLS authentication value");
     extra.append(&clear_auth);
     let weak_random = random.downgrade();
@@ -501,6 +510,7 @@ pub fn open(
             patch.insert(active.into(), Value::String(auth_value.to_string()));
             patch.insert(inactive.into(), Value::String(String::new()));
         } else if auth_selection != stored_auth {
+            crate::secret::wipe_table(&mut patch);
             feedback.set_label("Enter a new TLS authentication value or select Clear.");
             return;
         }
@@ -510,6 +520,7 @@ pub fn open(
         patch.retain(|key, value| snapshot.get(key) != Some(value));
         if routing_profile.selected() != original_routing {
             let Some(assignment) = routing_ids.get(routing_profile.selected() as usize) else {
+                crate::secret::wipe_table(&mut patch);
                 return;
             };
             patch.insert("routing_assignment".into(), assignment.clone().into());
@@ -518,6 +529,7 @@ pub fn open(
             add_routing_version(&mut patch, &snapshot);
         }
         let (Some(dialog), Some(content)) = (weak_dialog.upgrade(), weak_content.upgrade()) else {
+            crate::secret::wipe_table(&mut patch);
             return;
         };
         submit(&dialog, &content, &feedback, &id, patch, on_changed.clone());
@@ -530,18 +542,22 @@ fn submit(
     content: &gtk::Box,
     feedback: &Label,
     id: &str,
-    patch: Table,
+    mut patch: Table,
     on_changed: Rc<dyn Fn()>,
 ) {
     if patch.is_empty() {
         feedback.set_label("No changes to save.");
         return;
     }
-    let Ok(text) = toml::to_string(&patch) else {
+    // The patch can carry a new password or TLS authentication value.
+    let text = toml::to_string(&patch);
+    crate::secret::wipe_table(&mut patch);
+    let Ok(mut text) = text else {
         feedback.set_label("Cannot generate profile changes.");
         return;
     };
     if text.len() > 128 * 1024 {
+        crate::secret::wipe_string(&mut text);
         feedback.set_label("Profile changes are too large.");
         return;
     }
@@ -552,6 +568,7 @@ fn submit(
     let id = id.to_owned();
     gtk::glib::MainContext::default().spawn_local(async move {
         let result = crate::config_import::edit(&id, &text).await;
+        crate::secret::wipe_string(&mut text);
         on_changed();
         match result {
             Ok(()) => dialog.close(),

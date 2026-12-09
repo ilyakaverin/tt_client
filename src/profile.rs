@@ -41,6 +41,18 @@ impl Default for Profile {
     }
 }
 
+impl Drop for Profile {
+    fn drop(&mut self) {
+        for secret in [
+            &mut self.password,
+            &mut self.client_random,
+            &mut self.auth_key,
+        ] {
+            crate::secret::wipe_string(secret);
+        }
+    }
+}
+
 impl Profile {
     pub fn from_link(link: &str) -> Result<Self, &'static str> {
         if link.len() > crate::config_bytes::MAX_BYTES {
@@ -111,9 +123,13 @@ impl Profile {
             endpoint.insert(key.into(), Value::Boolean(value));
         }
 
-        let config = crate::config_bytes::generated_config(endpoint);
-        let text = toml::to_string(&config).map_err(|_| "Cannot generate configuration.")?;
-        crate::config_bytes::normalize_generated(text.as_bytes())
+        let mut config = crate::config_bytes::generated_config(endpoint);
+        let text = toml::to_string(&config);
+        crate::secret::wipe_table(&mut config);
+        let mut text = text.map_err(|_| "Cannot generate configuration.")?;
+        let result = crate::config_bytes::normalize_generated(text.as_bytes());
+        crate::secret::wipe_string(&mut text);
+        result
     }
 }
 

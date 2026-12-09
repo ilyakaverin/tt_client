@@ -13,6 +13,19 @@ use targeted metadata checks before refreshing the full inventory.
 External configuration changes that bypass the profile lock can still
 race with GUI operations. Fedora tests and timing measurements are pending.
 
+## Credential leak hardening (uncommitted, 2026-12-09)
+
+Password and Client Random fields use GtkPasswordEntry (locked secure
+memory, peek icon replaces the "Show password" checkbox). A loaded
+`tt://` link is cleared from its visible field. The GUI wipes its own
+credential copies (Profile, patch tables, helper stdin) on drop; GTK,
+GLib and toml-internal copies are not covered. The helper removes
+orphaned `.update-<pid>` staging files under the exclusive lock. The
+profile manager ignores superseded list refreshes. Verified off-Fedora
+(Ubuntu, pkg-config bypassed): fmt, check, clippy -D warnings, helper
+and library tests. Not run: GUI binary tests, Fedora build, RPM and
+desktop checks of the peek icon, placeholders and link clearing.
+
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order),

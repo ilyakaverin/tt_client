@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{Button, CheckButton, Entry, TextView, Window};
+use gtk::{Button, CheckButton, Entry, PasswordEntry, TextView, Window};
 
 use crate::profile::Profile;
 
@@ -28,15 +28,22 @@ const TLS_LABELS: &[&str] = &[
     "BoringSSL",
 ];
 
-fn entry(form: &gtk::Box, label: &str, secret: bool) -> Entry {
+fn entry(form: &gtk::Box, label: &str) -> Entry {
     let title = gtk::Label::new(Some(label));
     title.set_xalign(0.0);
     form.append(&title);
     let field = Entry::new();
-    field.set_visibility(!secret);
-    if secret {
-        field.set_input_purpose(gtk::InputPurpose::Password);
-    }
+    form.append(&field);
+    field
+}
+
+// GtkPasswordEntry keeps its text in locked secure memory, unlike Entry.
+fn secret_entry(form: &gtk::Box, label: &str) -> PasswordEntry {
+    let title = gtk::Label::new(Some(label));
+    title.set_xalign(0.0);
+    form.append(&title);
+    let field = PasswordEntry::new();
+    field.set_show_peek_icon(true);
     form.append(&field);
     field
 }
@@ -69,7 +76,7 @@ struct Fields {
     hostname: Entry,
     addresses: Entry,
     username: Entry,
-    password: Entry,
+    password: PasswordEntry,
     protocol: gtk::DropDown,
     tls_profile: gtk::DropDown,
     custom_sni: Entry,
@@ -79,8 +86,8 @@ struct Fields {
     import_certificate: Button,
     remove_certificate: Button,
     auth_type: gtk::DropDown,
-    client_random: Entry,
-    auth_key: Entry,
+    client_random: PasswordEntry,
+    auth_key: PasswordEntry,
     ipv6: CheckButton,
     skip_verification: CheckButton,
     anti_dpi: CheckButton,
@@ -91,19 +98,11 @@ impl Fields {
         form: &gtk::Box,
         catalog: &trusttunnel_gui::routing::Catalog,
     ) -> (Self, gtk::DropDown, Vec<String>) {
-        let name = entry(form, "Server name", false);
-        let addresses = entry(form, "Address", false);
-        let hostname = entry(form, "Domain name from server certificate", false);
-        let username = entry(form, "Username", false);
-        let password = entry(form, "Password", true);
-        let reveal = CheckButton::with_label("Show password");
-        form.append(&reveal);
-        let weak_password = password.downgrade();
-        reveal.connect_toggled(move |button| {
-            if let Some(password) = weak_password.upgrade() {
-                password.set_visibility(button.is_active());
-            }
-        });
+        let name = entry(form, "Server name");
+        let addresses = entry(form, "Address");
+        let hostname = entry(form, "Domain name from server certificate");
+        let username = entry(form, "Username");
+        let password = secret_entry(form, "Password");
         let (routing, routing_ids) = crate::routing_dialog::selector(
             form,
             catalog,
@@ -124,14 +123,14 @@ impl Fields {
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 8);
         let protocol = select(&extra, "Protocol", PROTOCOL_LABELS);
         let tls_profile = select(&extra, "TLS fingerprint", TLS_LABELS);
-        let custom_sni = entry(&extra, "Custom SNI", false);
+        let custom_sni = entry(&extra, "Custom SNI");
         let auth_type = select(
             &extra,
             "TLS authentication type",
             &["Client Random", "Client Random auth key"],
         );
-        let client_random = entry(&extra, "Client Random, hex sequence", true);
-        let auth_key = entry(&extra, "Client Random auth key, hex sequence", true);
+        let client_random = secret_entry(&extra, "Client Random, hex sequence");
+        let auth_key = secret_entry(&extra, "Client Random auth key, hex sequence");
         let random_label = client_random.prev_sibling();
         let key_label = auth_key.prev_sibling();
         let weak_random = client_random.downgrade();
@@ -283,7 +282,7 @@ pub fn open(
     form.set_margin_start(20);
     form.set_margin_end(20);
 
-    let link = entry(&form, "TrustTunnel link (tt://)", false);
+    let link = entry(&form, "TrustTunnel link (tt://)");
     link.set_tooltip_text(Some(
         "The link may contain VPN credentials. Do not share it.",
     ));
@@ -358,6 +357,8 @@ pub fn open(
         let feedback = feedback.clone();
         decode.connect_clicked(move |_| match Profile::from_link(&link.text()) {
             Ok(profile) => {
+                // The fields now hold the values; do not keep the link visible.
+                link.set_text("");
                 fields.fill(&profile);
                 if profile.skip_verification {
                     feedback.set_label("Warning: this link disables certificate verification. Review Advanced settings.");
