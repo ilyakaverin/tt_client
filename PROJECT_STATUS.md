@@ -4,7 +4,7 @@ Snapshot: 2026-12-21. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
-## GUI 0.2.20 under verification
+## GUI 0.2.20 published, desktop checks pending
 
 GUI 0.2.20 releases two changes merged after 0.2.19 and the main
 window changes below. Release notes:
@@ -34,10 +34,18 @@ passed on main with Fedora rustc 1.100.1: formatting, strict Clippy,
 55 tests, release build and the GUI RPM. That build predates the main
 window changes and is not the release build. The release build is
 [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/50858611290)
-at 7c8444f: 59 tests and the GUI RPM. The tag `v0.2.20` and the public
-prerelease are pending. The cloud session's git proxy refuses tag
-writes, so the release workflow also runs from **Run workflow** on main
-and lets GitHub create the tag. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
+at 7c8444f: 59 tests and the GUI RPM. The cloud session's git proxy
+refuses tag writes, so the release workflow also runs from **Run
+workflow** on main. The maintainer ran it:
+[release run](https://github.com/ilyakaverin/tt_client/actions/runs/50861804376)
+passed and published the [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.20).
+GitHub created the lightweight tag `v0.2.20` at 9ff47ec, whose build
+inputs match 7c8444f. The downloaded ZIP matched its published SHA-256
+(`f3867c6baa75c2c08b77d6b81e5d0ae0021a357de23c70c56a87a3dafa45337b`),
+and both RPMs passed `SHA256SUMS`: the GUI RPM matches the CI build and
+the core RPM matches its pinned digest. The attestation was not verified
+from the cloud session, which cannot reach the Sigstore hosts.
+On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
 and GTK 4.14.5 passed formatting, the locked all-target check, strict
 Clippy, all 55 tests (including the GUI binary tests) and the locked
 release build. A trial RPM with substituted systemd macros passed the
@@ -121,8 +129,8 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
-- GUI 0.2.20 is prepared but not yet published; see
-  [GUI 0.2.20 under verification](#gui-0220-under-verification).
+- GUI 0.2.20 is the current [public prerelease](https://github.com/ilyakaverin/tt_client/releases/tag/v0.2.20); see
+  [GUI 0.2.20 published, desktop checks pending](#gui-0220-published-desktop-checks-pending).
 - GUI 0.2.19 rounds the white icon tile while preserving the original
   heart. The selected profile editor explains the stopped-service
   requirement for renaming. Main window states now say Connecting,
