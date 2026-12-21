@@ -1,6 +1,7 @@
 # ADR 0005: Do not equate service state with tunnel readiness
 
-Status: Investigation / proposed design, 2026-12-04.
+Status: Investigation 2026-12-04; revised 2026-12-21, see
+[Connected from core reports](#connected-from-core-reports-2026-12-21).
 
 The existing systemd D-Bus monitor reports unit/job lifecycle only. Type=exec
 does not mean the endpoint is connected. Keep RunningUnverified until a
@@ -81,3 +82,30 @@ The GUI adds a temporary diagnostic control, not a final visual design.
 Unit tests cover snapshot and event parsing; real journal permissions and
 matching on Fedora remain unverified. A matching log event is not proof of
 live tunnel readiness. The final structured state source remains open.
+
+## Connected from core reports (2026-12-21)
+
+The maintainer decided that the main window must not mark a profile as
+connected merely because the unit is active, and must derive the status
+from indirect signs while the core has no state API. Decision:
+
+- While the unit is active and the window is open, the GUI follows the
+  journal of the current invocation with one `journalctl --follow`
+  process. Matches use the trusted `_SYSTEMD_UNIT`,
+  `_SYSTEMD_INVOCATION_ID` and main `_PID` fields, read from systemd
+  D-Bus properties, and `--grep` keeps only the two state messages.
+  There is no timer or polling; leaving the active state stops it.
+- The selected profile is Connected (blue row) only after `Successfully
+  connected to endpoint` in that invocation. `Waiting recovery` shows
+  Reconnecting. No report yet shows Connecting. A journal the user
+  cannot read, or a reader that ends, shows Connection not confirmed
+  and never Connected. A new invocation starts from Connecting.
+- A fatal loss stops the core, so systemd reports the unit stopped.
+
+Known gaps with core 1.3.0: CONNECTING, RECOVERING and
+WAITING_FOR_NETWORK are silent, so after a network loss Connected can
+persist until the core logs recovery. The message is the core's own
+claim, not a check of routes, DNS or egress. Journal access relies on
+the distribution's read access for wheel and adm; no permission is
+added. Replace this with a structured upstream state source when one
+is released, keeping the integration requirements above.

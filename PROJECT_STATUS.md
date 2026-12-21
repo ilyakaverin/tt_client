@@ -6,7 +6,8 @@ desktop acceptance. Recheck main and current GitHub Actions on entry.
 
 ## GUI 0.2.20 under verification
 
-GUI 0.2.20 releases two changes merged after 0.2.19. Release notes:
+GUI 0.2.20 releases two changes merged after 0.2.19 and the main
+window changes below. Release notes:
 [docs/release-0.2.20.md](docs/release-0.2.20.md).
 
 - Profile management ([PR #1](https://github.com/ilyakaverin/tt_client/pull/1)):
@@ -30,9 +31,10 @@ passed on main at 6eeb7fa with version 0.2.19; its artifacts expired
 after seven days. With the version bump at fb48ac7,
 [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/50852376025)
 passed on main with Fedora rustc 1.100.1: formatting, strict Clippy,
-55 tests, release build and the GUI RPM (SHA-256 `ddb9e674d2f1dff1286afb0ab289451258f74369dc045c59d2e745bbac79b28f`).
-The tag `v0.2.20` and the public prerelease are pending; the session's
-git proxy refused the tag push. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
+55 tests, release build and the GUI RPM. That build predates the main
+window changes and is not the release build. The tag `v0.2.20` and the
+public prerelease are pending; the cloud session's git proxy refuses
+tag writes, so the maintainer pushes the tag. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
 and GTK 4.14.5 passed formatting, the locked all-target check, strict
 Clippy, all 55 tests (including the GUI binary tests) and the locked
 release build. A trial RPM with substituted systemd macros passed the
@@ -40,14 +42,16 @@ spec `%check` and the file list. Fedora mirrors were unreachable from
 that session, so the Fedora toolchain build and RPM are left to CI.
 Pending desktop checks: the peek icon, Edit
 placeholders that keep stored secrets, link clearing, deleting the
-selected profile, the busy message and switching time on Fedora.
+selected profile, the busy message and switching time on Fedora, and
+the connection status below.
 
-## Main window and connection status (branch only, awaiting review)
+## Main window and connection status (in 0.2.20)
 
-On the working branch, not on main. The maintainer asked on 2026-12-21
-to remove the status card, show the heart in the selected profile row,
-drop "(Selected)" from the profile manager, and keep the row blue only
-for an actual connection derived from indirect signs.
+The maintainer asked on 2026-12-21 to remove the status card, show the
+heart in the selected profile row, drop "(Selected)" from the profile
+manager, and keep the row blue only for an actual connection derived
+from indirect signs. The maintainer approved the screenshots; the
+decision is recorded in [ADR 0005](docs/adr/0005-tunnel-readiness.md#connected-from-core-reports-2026-12-21).
 
 - While the unit is active and the window is open, the GUI runs one
   `journalctl --follow` for the current invocation (`_SYSTEMD_UNIT`,
@@ -61,7 +65,6 @@ for an actual connection derived from indirect signs.
 - Core 1.3.0 does not log CONNECTING, RECOVERING or WAITING_FOR_NETWORK,
   so after a network loss the row can stay blue until the core logs
   recovery. The message is the core's claim, not a route or DNS check.
-  ADR 0005 must record this decision once the maintainer approves it.
 - Verified in Ubuntu with GTK Broadway, a private D-Bus systemd stub,
   stub journalctl and synthetic profiles: all states rendered as
   expected. Fedora journal access for wheel, the real core messages and

@@ -3,6 +3,15 @@ core. This preview targets Fedora 44 x86_64 with GNOME on Wayland.
 
 ## Changes
 
+- The main window shows only the VPN profile list. The heart is on the
+  right of the selected profile: grey when disconnected, amber while
+  connecting or reconnecting, white on a blue row when connected.
+- A profile turns blue only after the core reports a successful
+  connection for the current run, instead of as soon as the service
+  starts. The app follows the core's messages in the system journal
+  while the service runs. Problems such as a lost connection or an
+  unreadable journal are shown under the list.
+- The VPN profiles window no longer marks the selected profile.
 - Password, Client Random and authentication key fields use GTK password
   entries. An eye icon in the field shows the value instead of the
   former Show password checkbox. In Edit, leaving the field blank still
