@@ -27,8 +27,12 @@ GUI 0.2.20 releases two changes merged after 0.2.19. Release notes:
 
 [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/48406737112)
 passed on main at 6eeb7fa with version 0.2.19; its artifacts expired
-after seven days. The version bump needs a new Fedora CI run on main
-before tagging `v0.2.20`. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
+after seven days. With the version bump at fb48ac7,
+[Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/50852376025)
+passed on main with Fedora rustc 1.100.1: formatting, strict Clippy,
+55 tests, release build and the GUI RPM (SHA-256 `ddb9e674d2f1dff1286afb0ab289451258f74369dc045c59d2e745bbac79b28f`).
+The tag `v0.2.20` and the public prerelease are pending; the session's
+git proxy refused the tag push. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
 and GTK 4.14.5 passed formatting, the locked all-target check, strict
 Clippy, all 55 tests (including the GUI binary tests) and the locked
 release build. A trial RPM with substituted systemd macros passed the
