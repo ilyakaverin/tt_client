@@ -42,7 +42,14 @@ in isolated tests. See
 ## Release checks
 
 Build and verify the GUI RPM and check the actual Fedora CI job before
-publishing. The first public prerelease bundles the independently built
+publishing. To publish, either push the release tag, or open **Actions >
+Publish tt_client release > Run workflow** and run it on `main`. The
+manual run checks that `Cargo.toml` matches the workflow's tag, refuses
+an existing tag, and GitHub creates the tag at the current `main`
+commit when it publishes the release. Cloud agent sessions cannot push
+tags, so they hand this step to the maintainer.
+
+The first public prerelease bundles the independently built
 GUI and core RPMs as separate downloads. The checksum file is attested
 by GitHub. From the directory containing both release RPMs and
 `SHA256SUMS`, verify the file and payloads:

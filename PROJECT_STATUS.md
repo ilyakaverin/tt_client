@@ -32,9 +32,12 @@ after seven days. With the version bump at fb48ac7,
 [Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/50852376025)
 passed on main with Fedora rustc 1.100.1: formatting, strict Clippy,
 55 tests, release build and the GUI RPM. That build predates the main
-window changes and is not the release build. The tag `v0.2.20` and the
-public prerelease are pending; the cloud session's git proxy refuses
-tag writes, so the maintainer pushes the tag. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
+window changes and is not the release build. The release build is
+[Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/50858611290)
+at 7c8444f: 59 tests and the GUI RPM. The tag `v0.2.20` and the public
+prerelease are pending. The cloud session's git proxy refuses tag
+writes, so the release workflow also runs from **Run workflow** on main
+and lets GitHub create the tag. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
 and GTK 4.14.5 passed formatting, the locked all-target check, strict
 Clippy, all 55 tests (including the GUI binary tests) and the locked
 release build. A trial RPM with substituted systemd macros passed the

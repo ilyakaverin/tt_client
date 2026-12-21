@@ -1,19 +1,30 @@
 name: Publish tt_client release
 
+# Publish from a pushed tag, or with Run workflow on main: GitHub then
+# creates the tag at the main commit when the release is published.
 on:
   push:
     tags: ['v0.2.20']
+  workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
 env:
+  TAG: v0.2.20
   CORE_RPM: trusttunnel-core-1.3.0-1.fc44.x86_64.rpm
   GUI_RPM: trusttunnel-gui-0.2.20-1.fc44.x86_64.rpm
   INSTALL_ZIP: tt_client-0.2.20-fedora44-x86_64.zip
 
 jobs:
   publish:
-    if: github.ref_type == 'tag' && github.event.repository.private == false
+    if: >-
+      github.event.repository.private == false &&
+      (github.ref_type == 'tag' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -30,10 +41,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the release version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
+          test "v$version" = "$TAG"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # A manual run creates the tag; never move an existing one.
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "$TAG already exists; publish from the tag instead." >&2
+              exit 1
+            fi
+          else
+            test "$GITHUB_REF_NAME" = "$TAG"
+          fi
       - name: Fetch the verified Fedora RPMs
         run: |
           set -euo pipefail
-          # Use the newest successful main build whose inputs match the tag.
+          # Use the newest successful main build whose inputs match the release.
           # Documentation and release-workflow commits do not trigger it.
           read -r gui_run gui_sha < <(gh api "repos/$GH_REPO/actions/workflows/fedora.yml/runs?branch=main&event=push&status=success&per_page=1" \
             --jq '.workflow_runs[0] | select(.conclusion == "success") | "\(.id) \(.head_sha)"')
@@ -58,8 +83,14 @@ jobs:
       - name: Publish the prerelease
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag_source=(--target "$GITHUB_SHA")
+          else
+            tag_source=(--verify-tag)
+          fi
+          gh release create "$TAG" \
             "release/$GUI_RPM" "release/$CORE_RPM" release/SHA256SUMS "release/$INSTALL_ZIP" \
-            --verify-tag --draft --prerelease \
+            "${tag_source[@]}" --draft --prerelease \
             --title "tt_client 0.2.20" --notes-file docs/release-0.2.20.md
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          # Publishing the draft creates a missing tag at the target commit.
+          gh release edit "$TAG" --draft=false
