@@ -17,6 +17,57 @@ const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const UNIT_PATH: &str = "/org/freedesktop/systemd1/unit/trusttunnel_2eservice";
 const UNIT_INTERFACE: &str = "org.freedesktop.systemd1.Unit";
+const SERVICE_INTERFACE: &str = "org.freedesktop.systemd1.Service";
+
+/// One run of the unit: journald stamps its records with both values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invocation {
+    pub id: String,
+    pub pid: u32,
+}
+
+fn decode_invocation(id: &glib::Variant, pid: &glib::Variant) -> Option<Invocation> {
+    let id = id.get::<Vec<u8>>()?;
+    let pid = pid.get::<u32>()?;
+    if id.len() != 16 || id.iter().all(|byte| *byte == 0) || pid == 0 {
+        return None;
+    }
+    Some(Invocation {
+        id: id.iter().map(|byte| format!("{byte:02x}")).collect(),
+        pid,
+    })
+}
+
+async fn unit_property(
+    bus: &gio::DBusConnection,
+    interface: &str,
+    name: &str,
+) -> Result<glib::Variant, glib::Error> {
+    let reply = bus
+        .call_future(
+            Some(DESTINATION),
+            UNIT_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            Some(&(interface, name).to_variant()),
+            Some(glib::VariantTy::new("(v)").expect("valid type")),
+            gio::DBusCallFlags::NONE,
+            5_000,
+        )
+        .await?;
+    reply
+        .child_value(0)
+        .as_variant()
+        .ok_or_else(|| glib::Error::new(gio::IOErrorEnum::InvalidData, "Unexpected reply"))
+}
+
+/// The running invocation, or None when the unit has no main process.
+pub async fn invocation() -> Result<Option<Invocation>, glib::Error> {
+    let bus = gio::bus_get_future(gio::BusType::System).await?;
+    let id = unit_property(&bus, UNIT_INTERFACE, "InvocationID").await?;
+    let pid = unit_property(&bus, SERVICE_INTERFACE, "MainPID").await?;
+    Ok(decode_invocation(&id, &pid))
+}
 
 // ListUnitsByPatterns returns a(ssssssouso) without loading units.
 type UnitRow = (
@@ -446,6 +497,18 @@ mod tests {
             events.record(path, "done".to_owned());
         }
         assert_eq!(events.completed.len(), 32);
+    }
+
+    #[test]
+    fn invocation_requires_an_id_and_a_main_process() {
+        let id: Vec<u8> = (1..=16).collect();
+        let invocation = decode_invocation(&id.to_variant(), &42u32.to_variant()).unwrap();
+        assert_eq!(invocation.id, "0102030405060708090a0b0c0d0e0f10");
+        assert_eq!(invocation.pid, 42);
+        assert!(decode_invocation(&id.to_variant(), &0u32.to_variant()).is_none());
+        assert!(decode_invocation(&vec![0u8; 16].to_variant(), &42u32.to_variant()).is_none());
+        assert!(decode_invocation(&vec![1u8; 15].to_variant(), &42u32.to_variant()).is_none());
+        assert!(decode_invocation(&"id".to_variant(), &42u32.to_variant()).is_none());
     }
 
     #[test]

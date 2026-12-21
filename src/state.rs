@@ -70,9 +70,128 @@ impl ServiceState {
     }
 }
 
+/// The core's own report for the running service invocation. It reflects
+/// the core's state machine at the time of the report, not a route check.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CoreReport {
+    /// Nothing recognized yet for this invocation.
+    #[default]
+    Pending,
+    Connected,
+    Recovering,
+    /// The service log cannot be followed, so no report can arrive.
+    Unreadable,
+}
+
+/// What the main window shows for the selected profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    Checking,
+    Missing,
+    Unavailable,
+    Disconnected,
+    Connecting,
+    Connected,
+    Reconnecting,
+    Unconfirmed,
+    Disconnecting,
+    Failed,
+    Busy,
+}
+
+impl Connection {
+    /// Connected only when the current invocation's latest report says so.
+    pub fn new(service: ServiceState, core: CoreReport) -> Self {
+        match service {
+            ServiceState::Unknown => Self::Checking,
+            ServiceState::Missing => Self::Missing,
+            ServiceState::Unavailable => Self::Unavailable,
+            ServiceState::Inactive => Self::Disconnected,
+            ServiceState::Starting => Self::Connecting,
+            ServiceState::Stopping => Self::Disconnecting,
+            ServiceState::Failed => Self::Failed,
+            ServiceState::Busy => Self::Busy,
+            ServiceState::RunningUnverified => match core {
+                CoreReport::Pending => Self::Connecting,
+                CoreReport::Connected => Self::Connected,
+                CoreReport::Recovering => Self::Reconnecting,
+                CoreReport::Unreadable => Self::Unconfirmed,
+            },
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Checking => "Checking service…",
+            Self::Missing => "Service not installed",
+            Self::Unavailable => "Service state unavailable",
+            Self::Disconnected => "Disconnected",
+            Self::Connecting => "Connecting…",
+            Self::Connected => "Connected",
+            Self::Reconnecting => "Reconnecting…",
+            Self::Unconfirmed => "Connection not confirmed",
+            Self::Disconnecting => "Disconnecting…",
+            Self::Failed => "Service failed",
+            Self::Busy => "Service busy",
+        }
+    }
+
+    /// Text shown under the profile list for states that need attention.
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            Self::Missing => Some("The VPN service is not installed."),
+            Self::Unavailable => Some("The VPN service state is unavailable."),
+            Self::Reconnecting => Some("Connection lost. Reconnecting…"),
+            Self::Unconfirmed => {
+                Some("The VPN service is running, but its connection status cannot be read.")
+            }
+            Self::Failed => Some("The VPN service failed. Click the profile to retry."),
+            Self::Busy => Some("The VPN service is busy."),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connected_requires_a_core_report_for_the_running_service() {
+        let running = ServiceState::RunningUnverified;
+        assert_eq!(
+            Connection::new(running, CoreReport::Pending),
+            Connection::Connecting
+        );
+        assert_eq!(
+            Connection::new(running, CoreReport::Connected),
+            Connection::Connected
+        );
+        assert_eq!(
+            Connection::new(running, CoreReport::Recovering),
+            Connection::Reconnecting
+        );
+        assert_eq!(
+            Connection::new(running, CoreReport::Unreadable),
+            Connection::Unconfirmed
+        );
+        for service in [
+            ServiceState::Unknown,
+            ServiceState::Missing,
+            ServiceState::Unavailable,
+            ServiceState::Inactive,
+            ServiceState::Starting,
+            ServiceState::Stopping,
+            ServiceState::Failed,
+            ServiceState::Busy,
+        ] {
+            // A stale report never survives the service leaving the active state.
+            assert_ne!(
+                Connection::new(service, CoreReport::Connected),
+                Connection::Connected
+            );
+        }
+    }
 
     #[test]
     fn maps_service_states_without_claiming_connectivity() {

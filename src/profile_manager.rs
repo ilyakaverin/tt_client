@@ -50,15 +50,9 @@ fn refresh(list: &gtk::Box, window: &Window, feedback: &Label, changed: Changed)
                     list.append(&Label::new(Some("Only the first 128 profiles are shown. Delete profiles to see the rest.")));
                 }
                 for item in items {
-                    let current = item.id == "current";
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                     let edit_name = item.name.clone();
-                    let title = if current {
-                        format!("{} (Selected)", item.name)
-                    } else {
-                        item.name
-                    };
-                    let label = Label::new(Some(&title));
+                    let label = Label::new(Some(&item.name));
                     label.set_wrap(true);
                     label.set_xalign(0.0);
                     label.set_hexpand(true);

@@ -42,6 +42,31 @@ Pending desktop checks: the peek icon, Edit
 placeholders that keep stored secrets, link clearing, deleting the
 selected profile, the busy message and switching time on Fedora.
 
+## Main window and connection status (branch only, awaiting review)
+
+On the working branch, not on main. The maintainer asked on 2026-12-21
+to remove the status card, show the heart in the selected profile row,
+drop "(Selected)" from the profile manager, and keep the row blue only
+for an actual connection derived from indirect signs.
+
+- While the unit is active and the window is open, the GUI runs one
+  `journalctl --follow` for the current invocation (`_SYSTEMD_UNIT`,
+  `_SYSTEMD_INVOCATION_ID` and the main `_PID`, all set by journald),
+  filtered by `--grep` to the core 1.3.0 messages `Successfully
+  connected to endpoint` and `Waiting recovery: to next=`. No polling.
+  InvocationID and MainPID come from systemd D-Bus properties.
+- The row is blue only after the connected message of the current run.
+  Recovery shows Reconnecting; an unreadable journal or an ended reader
+  shows Connection not confirmed; leaving the active state clears it.
+- Core 1.3.0 does not log CONNECTING, RECOVERING or WAITING_FOR_NETWORK,
+  so after a network loss the row can stay blue until the core logs
+  recovery. The message is the core's claim, not a route or DNS check.
+  ADR 0005 must record this decision once the maintainer approves it.
+- Verified in Ubuntu with GTK Broadway, a private D-Bus systemd stub,
+  stub journalctl and synthetic profiles: all states rendered as
+  expected. Fedora journal access for wheel, the real core messages and
+  the reader's resource cost on the desktop remain to be checked.
+
 ## Resume P2
 
 Continue with [Fedora desktop acceptance](ROADMAP.md#fedora-desktop-acceptance-order),

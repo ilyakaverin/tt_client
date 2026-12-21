@@ -16,25 +16,6 @@
     font-weight: 600;
 }
 
-.tt-window .tt-profile-card {
-    border: 1px solid #e2e2e2;
-    border-radius: 8px;
-    padding: 14px;
-    background-color: #fafafa;
-}
-
-.tt-window .tt-profile-name {
-    font-size: 18px;
-    font-weight: 600;
-    color: #111111;
-}
-
-.tt-window .tt-status-label {
-    font-size: 12px;
-    font-weight: 400;
-    color: #666666;
-}
-
 @keyframes tt-heart-pulse {
     0%, 60%, 100% { transform: scale(1); }
     30% { transform: scale(1.18); }
@@ -45,8 +26,9 @@
     font-size: 15px;
 }
 
-.tt-window .tt-active .tt-heart {
-    color: #b02c4d;
+/* The selected profile row is blue only while connected. */
+.tt-window .tt-connected .tt-heart {
+    color: #ffffff;
     animation: tt-heart-pulse 1.7s ease-in-out infinite;
 }
 

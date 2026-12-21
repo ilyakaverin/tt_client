@@ -1,5 +1,6 @@
 mod config_bytes;
 mod config_import;
+mod core_events;
 mod core_package;
 mod profile;
 mod profile_dialog;
@@ -11,23 +12,26 @@ mod secret;
 mod state;
 mod systemd;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, Button, Label};
-use state::{Operation, ServiceState};
+use state::{Connection, CoreReport, Operation, ServiceState};
 
 const APP_NAME: &str = "tt_client";
 const APP_ID: &str = "io.github.ilyakaverin.TrustTunnelGui";
+const TONES: [&str; 4] = ["tt-neutral", "tt-pending", "tt-connected", "tt-error"];
 
 struct ConnectionView {
     service: Cell<ServiceState>,
+    core: Cell<CoreReport>,
+    follower: RefCell<Option<(systemd::Invocation, core_events::Follower)>>,
+    core_generation: Cell<u64>,
     pending: Cell<Option<&'static str>>,
     refresh_generation: Cell<u64>,
-    name: Label,
-    status: Label,
     profiles: gtk::Box,
+    note: Label,
     settings: Button,
     disconnect: Button,
     feedback: Label,
@@ -38,27 +42,24 @@ impl ConnectionView {
     fn render(&self) {
         let service = self.service.get();
         let pending = self.pending.get();
-        let tone = if pending.is_some() {
-            "tt-pending"
-        } else {
-            match service {
-                ServiceState::Starting | ServiceState::Stopping | ServiceState::Busy => {
-                    "tt-pending"
-                }
-                ServiceState::RunningUnverified => "tt-active",
-                ServiceState::Failed | ServiceState::Unavailable => "tt-error",
-                _ => "tt-neutral",
-            }
+        let connection = Connection::new(service, self.core.get());
+        let (status, tone) = match pending {
+            Some(label) => (label, "tt-pending"),
+            None => (
+                connection.label(),
+                match connection {
+                    Connection::Connected => "tt-connected",
+                    Connection::Checking | Connection::Disconnected => "tt-neutral",
+                    Connection::Missing | Connection::Unavailable | Connection::Failed => {
+                        "tt-error"
+                    }
+                    _ => "tt-pending",
+                },
+            ),
         };
-        self.status
-            .set_label(pending.unwrap_or_else(|| service.label()));
-        self.status.set_tooltip_text(
-            (pending.is_none() && service == ServiceState::RunningUnverified)
-                .then_some("systemd reports that the VPN service is running."),
-        );
-        if let Some(row) = self.status.parent() {
-            row.set_css_classes(&["tt-status", tone]);
-        }
+        let note = pending.is_none().then(|| connection.note()).flatten();
+        self.note.set_label(note.unwrap_or_default());
+        self.note.set_visible(note.is_some());
         self.profiles
             .set_sensitive(pending.is_none() && service.action().is_some());
         self.settings.set_sensitive(
@@ -69,18 +70,95 @@ impl ConnectionView {
         self.disconnect
             .set_visible(service == ServiceState::RunningUnverified);
         self.disconnect.set_sensitive(pending.is_none());
+        let action = if service == ServiceState::RunningUnverified {
+            "Click to disconnect"
+        } else {
+            "Click to connect"
+        };
         let mut row = self.profiles.first_child();
         while let Some(widget) = row {
             if widget.has_css_class("tt-current-profile") {
-                if service == ServiceState::RunningUnverified {
+                for class in TONES {
+                    widget.remove_css_class(class);
+                }
+                widget.add_css_class(tone);
+                // Blue only for a connection the core reported for this run.
+                if pending.is_none() && connection == Connection::Connected {
                     widget.add_css_class("suggested-action");
-                    widget.set_tooltip_text(Some("Disconnect this profile"));
                 } else {
                     widget.remove_css_class("suggested-action");
-                    widget.set_tooltip_text(Some("Connect to this profile"));
                 }
+                widget.set_tooltip_text(Some(&format!("{status}\n{action}")));
+                widget.update_property(&[gtk::accessible::Property::Description(status)]);
             }
             row = widget.next_sibling();
+        }
+    }
+
+    /// Follow the core's reports while the service runs; forget them otherwise.
+    fn track_core(self: &Rc<Self>) {
+        let generation = self.core_generation.get() + 1;
+        self.core_generation.set(generation);
+        if self.service.get() != ServiceState::RunningUnverified {
+            self.follower.take();
+            self.core.set(CoreReport::Pending);
+            return;
+        }
+        if !core_events::journal_readable() {
+            self.follower.take();
+            self.core.set(CoreReport::Unreadable);
+            return;
+        }
+        let view = Rc::downgrade(self);
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let invocation = systemd::invocation().await;
+            let Some(view) = view.upgrade() else {
+                return;
+            };
+            // A newer service state superseded this read.
+            if view.core_generation.get() != generation {
+                return;
+            }
+            view.follow(invocation);
+            view.render();
+        });
+    }
+
+    fn follow(self: &Rc<Self>, invocation: Result<Option<systemd::Invocation>, gtk::glib::Error>) {
+        let Ok(Some(invocation)) = invocation else {
+            self.follower.take();
+            self.core.set(CoreReport::Unreadable);
+            return;
+        };
+        if matches!(&*self.follower.borrow(), Some((current, _)) if *current == invocation) {
+            return;
+        }
+        // Reports from an earlier run never carry over to this one.
+        self.follower.take();
+        self.core.set(CoreReport::Pending);
+        let on_report = {
+            let view = Rc::downgrade(self);
+            move |report| {
+                if let Some(view) = view.upgrade() {
+                    view.core.set(report);
+                    view.render();
+                }
+            }
+        };
+        let on_end = {
+            let view = Rc::downgrade(self);
+            move || {
+                if let Some(view) = view.upgrade() {
+                    view.core.set(CoreReport::Unreadable);
+                    view.render();
+                }
+            }
+        };
+        match core_events::follow(&invocation, on_report, on_end) {
+            Ok(follower) => {
+                self.follower.replace(Some((invocation, follower)));
+            }
+            Err(_) => self.core.set(CoreReport::Unreadable),
         }
     }
 
@@ -99,22 +177,27 @@ impl ConnectionView {
                 self.inventory_feedback
                     .set_label("Only the first 128 profiles are shown.");
                 self.inventory_feedback.set_visible(truncated);
-                let name = items
-                    .iter()
-                    .find(|item| item.id == "current")
-                    .map_or("No profile selected", |item| item.name.as_str());
-                self.name.set_label(name);
                 items.sort_by(|first, second| {
                     (first.id != "current", &first.name)
                         .cmp(&(second.id != "current", &second.name))
                 });
                 for item in items {
-                    let row = Button::with_label(&item.name);
-                    if let Some(label) = row.child().and_downcast::<Label>() {
-                        label.set_xalign(0.0);
-                        label.set_wrap(true);
-                    }
+                    let label = Label::new(Some(&item.name));
+                    label.set_xalign(0.0);
+                    label.set_wrap(true);
+                    label.set_hexpand(true);
+                    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    content.append(&label);
+                    let row = Button::new();
+                    row.set_child(Some(&content));
+                    row.update_property(&[gtk::accessible::Property::Label(&item.name)]);
                     if item.id == "current" {
+                        // Decorative: the status is the row's description.
+                        let heart = Label::new(Some("♥"));
+                        heart.set_valign(gtk::Align::Center);
+                        heart.add_css_class("tt-heart");
+                        heart.update_state(&[gtk::accessible::State::Hidden(true)]);
+                        content.append(&heart);
                         row.add_css_class("tt-current-profile");
                     } else {
                         row.set_tooltip_text(Some("Connect to this profile"));
@@ -129,7 +212,6 @@ impl ConnectionView {
                 }
             }
             Err(error) => {
-                self.name.set_label("Profiles unavailable");
                 self.inventory_feedback.set_label(error);
                 self.inventory_feedback.set_visible(true);
             }
@@ -181,6 +263,7 @@ impl ConnectionView {
                     .await
                     .unwrap_or(ServiceState::Unavailable),
             );
+            view.track_core();
             if let Err(error) = result {
                 view.feedback.set_label(&error);
                 view.feedback.set_visible(true);
@@ -269,22 +352,6 @@ fn build_ui(app: &Application) {
         return;
     }
 
-    let status = Label::new(None);
-    status.set_wrap(true);
-    status.set_justify(gtk::Justification::Left);
-    status.set_xalign(0.0);
-    status.set_hexpand(true);
-    status.add_css_class("tt-status-label");
-
-    let heart = Label::new(Some("♥"));
-    heart.set_valign(gtk::Align::Center);
-    heart.add_css_class("tt-heart");
-
-    let status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    status_row.set_halign(gtk::Align::Fill);
-    status_row.append(&heart);
-    status_row.append(&status);
-
     let core_status = Label::new(Some(concat!(
         "GUI ",
         env!("CARGO_PKG_VERSION"),
@@ -302,16 +369,6 @@ fn build_ui(app: &Application) {
 
     let center = gtk::Box::new(gtk::Orientation::Vertical, 12);
     center.set_vexpand(true);
-    let profile_name = Label::new(Some("Checking profile…"));
-    profile_name.set_wrap(true);
-    profile_name.set_xalign(0.0);
-    profile_name.add_css_class("tt-profile-name");
-
-    let profile_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    profile_card.add_css_class("tt-profile-card");
-    profile_card.append(&profile_name);
-    profile_card.append(&status_row);
-    center.append(&profile_card);
 
     let profiles_label = Label::new(Some("VPN profiles"));
     profiles_label.set_xalign(0.0);
@@ -323,6 +380,12 @@ fn build_ui(app: &Application) {
         .child(&profiles)
         .build();
     center.append(&scroll);
+    let note = Label::new(None);
+    note.set_wrap(true);
+    note.set_xalign(0.0);
+    note.set_visible(false);
+    note.add_css_class("tt-meta");
+    center.append(&note);
     center.append(&feedback);
     let inventory_feedback = Label::new(None);
     inventory_feedback.set_wrap(true);
@@ -373,11 +436,13 @@ fn build_ui(app: &Application) {
 
     let view = Rc::new(ConnectionView {
         service: Cell::new(ServiceState::Unknown),
+        core: Cell::new(CoreReport::Pending),
+        follower: RefCell::new(None),
+        core_generation: Cell::new(0),
         pending: Cell::new(None),
         refresh_generation: Cell::new(0),
-        name: profile_name,
-        status,
         profiles,
+        note,
         settings: settings.clone(),
         disconnect: disconnect.clone(),
         feedback,
@@ -414,6 +479,7 @@ fn build_ui(app: &Application) {
             if let Some(view) = monitor_view.upgrade() {
                 view.service
                     .set(result.unwrap_or(ServiceState::Unavailable));
+                view.track_core();
                 view.render();
             }
         })
@@ -441,6 +507,8 @@ fn build_ui(app: &Application) {
             core_query.abort();
             monitor.abort();
         }
+        // Stop the journal reader with the window.
+        view.follower.take();
         gtk::glib::Propagation::Proceed
     });
 
