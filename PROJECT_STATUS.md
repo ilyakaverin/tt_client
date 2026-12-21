@@ -1,30 +1,42 @@
 # Project status — Codex handoff
 
-Snapshot: 2026-12-06. Repository ilyakaverin/tt_client, branch main.
+Snapshot: 2026-12-21. Repository ilyakaverin/tt_client, branch main.
 This document records source and CI status, not a claim of full
 desktop acceptance. Recheck main and current GitHub Actions on entry.
 
-## Profile management changes under verification
+## GUI 0.2.20 under verification
 
-Profile deletion now checks the selected UUID and routing revision. The
-storage limit counts actual profiles, and an over-limit inventory remains
-available for cleanup. Busy locks return immediately. Connection switches
-use targeted metadata checks before refreshing the full inventory.
-External configuration changes that bypass the profile lock can still
-race with GUI operations. Fedora tests and timing measurements are pending.
+GUI 0.2.20 releases two changes merged after 0.2.19. Release notes:
+[docs/release-0.2.20.md](docs/release-0.2.20.md).
 
-## Credential leak hardening (uncommitted, 2026-12-09)
+- Profile management ([PR #1](https://github.com/ilyakaverin/tt_client/pull/1)):
+  deleting the selected profile checks its UUID and the routing catalog
+  revision. The 128-profile limit counts actual saved profiles, and an
+  over-limit inventory remains available for cleanup. Busy locks return
+  immediately. Connection switches use targeted metadata checks before
+  refreshing the full inventory. External configuration changes that
+  bypass the profile lock can still race with GUI operations.
+- Credential leak hardening ([PR #2](https://github.com/ilyakaverin/tt_client/pull/2)):
+  password, Client Random and auth key fields use GtkPasswordEntry
+  (locked secure memory; a peek icon replaces the Show password
+  checkbox). A loaded `tt://` link is cleared from its visible field.
+  The GUI wipes its own credential copies (Profile, patch tables, helper
+  stdin) on drop; GTK, GLib and toml-internal copies are not covered.
+  The helper removes orphaned `.update-<pid>` staging files under the
+  exclusive lock. The profile manager ignores superseded list refreshes.
 
-Password and Client Random fields use GtkPasswordEntry (locked secure
-memory, peek icon replaces the "Show password" checkbox). A loaded
-`tt://` link is cleared from its visible field. The GUI wipes its own
-credential copies (Profile, patch tables, helper stdin) on drop; GTK,
-GLib and toml-internal copies are not covered. The helper removes
-orphaned `.update-<pid>` staging files under the exclusive lock. The
-profile manager ignores superseded list refreshes. Verified off-Fedora
-(Ubuntu, pkg-config bypassed): fmt, check, clippy -D warnings, helper
-and library tests. Not run: GUI binary tests, Fedora build, RPM and
-desktop checks of the peek icon, placeholders and link clearing.
+[Fedora CI](https://github.com/ilyakaverin/tt_client/actions/runs/48406737112)
+passed on main at 6eeb7fa with version 0.2.19; its artifacts expired
+after seven days. The version bump needs a new Fedora CI run on main
+before tagging `v0.2.20`. On 2026-12-21, Ubuntu 24.04 with Rust 1.97.0
+and GTK 4.14.5 passed formatting, the locked all-target check, strict
+Clippy, all 55 tests (including the GUI binary tests) and the locked
+release build. A trial RPM with substituted systemd macros passed the
+spec `%check` and the file list. Fedora mirrors were unreachable from
+that session, so the Fedora toolchain build and RPM are left to CI.
+Pending desktop checks: the peek icon, Edit
+placeholders that keep stored secrets, link clearing, deleting the
+selected profile, the busy message and switching time on Fedora.
 
 ## Resume P2
 
@@ -44,7 +56,7 @@ Step 3 interrupts the live tunnel. It was proposed on 2026-12-06 but
 not started: wait for the maintainer to agree on an interruption window.
 The agreed sequence, run by the maintainer (sudo and GUI clicks):
 
-1. Install GUI 0.2.18 from the public ZIP with `dnf install`, without
+1. Install GUI 0.2.20 from the public ZIP with `dnf install`, without
    reinstalling core, then confirm the selected VPN and ruleset survived.
 2. With a disposable profile containing synthetic data: start/stop,
    the new power button, fast repeated clicks, close/reopen, a failing
@@ -74,6 +86,8 @@ GUI-only update using the verified artifacts.
 
 ## Current versions and build status
 
+- GUI 0.2.20 is prepared but not yet published; see
+  [GUI 0.2.20 under verification](#gui-0220-under-verification).
 - GUI 0.2.19 rounds the white icon tile while preserving the original
   heart. The selected profile editor explains the stopped-service
   requirement for renaming. Main window states now say Connecting,
